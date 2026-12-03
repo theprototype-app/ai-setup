@@ -1,0 +1,39 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "local/EXACT-MODEL-ID",
+  "provider": {
+    "local": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Local model",
+      "options": {
+        "baseURL": "https://gateway.example.com:8443/v1",
+        "apiKey": "{env:LOCAL_AI_KEY}"
+      },
+      "models": {
+        "EXACT-MODEL-ID": {
+          "name": "Local model",
+          "limit": { "context": 131072, "output": 8192 }
+        }
+      }
+    }
+  },
+  "mcp": {
+    "theprototype": {
+      "type": "local",
+      "command": ["npx", "-y", "@theprototype/agent", "mcp", "https://theprototype.app/#INVITE"],
+      "enabled": true
+    }
+  },
+  "tools": {
+    "bash": false,
+    "write": false,
+    "edit": false,
+    "patch": false,
+    "webfetch": false
+  },
+  "permission": {
+    "bash": "deny",
+    "edit": "deny",
+    "webfetch": "deny"
+  }
+}

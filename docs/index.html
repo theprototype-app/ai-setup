@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ai-setup: connect any AI to theprototype</title>
+<meta name="description" content="Run a local model or an agent that builds in theprototype: setup guides, which model to pick, and a build and speed bench with pictures.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column; a photo wall of the builds first, then the full scorecard table, then what it means per machine. */
+:root {
+  --bg: #f3f5f1; --surface: #ffffff; --fg: #1d2420; --muted: #5d6a62; --line: #d7ddd6;
+  --grass: #3f8a3a; --wood: #8a5a2b; --slate: #252b37;
+  --s5: #2f7d32; --s4: #5a9a2f; --s3: #b08a12; --s2: #c46a1c; --s1: #b8432f; --s0: #7a7f86;
+  --chip-fg: #ffffff;
+  --display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #171b22; --surface: #1f2530; --fg: #e6ebe7; --muted: #9aa79f; --line: #323a47;
+  --grass: #74c069; --wood: #d39a5e; --slate: #0f1218;
+  --s5: #3f9b43; --s4: #6aa83a; --s3: #b8921a; --s2: #c8742a; --s1: #c4523d; --s0: #5f6670;
+  color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #171b22; --surface: #1f2530; --fg: #e6ebe7; --muted: #9aa79f; --line: #323a47;
+  --grass: #74c069; --wood: #d39a5e; --slate: #0f1218;
+  --s5: #3f9b43; --s4: #6aa83a; --s3: #b8921a; --s2: #c8742a; --s1: #c4523d; --s0: #5f6670;
+  color-scheme: dark }
+* { box-sizing: border-box }
+body { background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1120px; margin: 0 auto; padding-block: 40px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 44px; }
+h1, h2 { font-family: var(--display); text-wrap: balance; margin: 0; letter-spacing: -0.01em }
+h1 { font-size: clamp(30px, 5vw, 46px); font-weight: 800; line-height: 1.05 }
+h2 { font-size: 24px; font-weight: 600 }
+p { margin: 0; max-width: 68ch }
+.eyebrow { font: 500 12px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--wood) }
+header { display: flex; flex-direction: column; gap: 14px }
+.lede { font-size: 17px; color: var(--muted) }
+section { display: flex; flex-direction: column; gap: 16px; min-width: 0 }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px }
+.fact { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px }
+.fact b { font-family: var(--display); font-size: 18px; font-weight: 600 }
+.fact span { color: var(--muted); font-size: 14px }
+.wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px }
+figure { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; display: flex; flex-direction: column }
+figure img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--slate) }
+figcaption { padding: 10px 12px 12px; display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: start }
+figcaption .name { font-weight: 600 }
+figcaption .note { grid-column: 1 / -1; color: var(--muted); font-size: 13px }
+.chip { font: 500 12px/1 var(--mono); color: var(--chip-fg); border-radius: 999px; padding: 5px 9px; white-space: nowrap }
+.c5 { background: var(--s5) } .c4 { background: var(--s4) } .c3 { background: var(--s3) } .c2 { background: var(--s2) } .c1 { background: var(--s1) } .c0, .cx { background: var(--s0) }
+.tablebox { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface) }
+table { border-collapse: collapse; width: 100%; min-width: 980px; font-size: 14px }
+th, td { padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top }
+th { font: 500 12px/1.3 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); background: var(--bg); position: sticky; top: 0 }
+td.n { font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap }
+th.n { text-align: right }
+tr.group td { font: 500 12px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--wood); background: var(--bg); padding-top: 14px }
+tbody tr:last-child td { border-bottom: 0 }
+td .sub { display: block; color: var(--muted); font-size: 12.5px }
+th .sub { display: block; text-transform: none; letter-spacing: 0; font-family: var(--body); font-size: 12px }
+.fits { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px }
+.tier { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px }
+.tier h3 { margin: 0; font: 600 16px/1.2 var(--display) }
+.tier .ram { font: 500 12px/1 var(--mono); color: var(--grass) }
+.tier ul, .list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px }
+.tier li, .list li { max-width: 70ch }
+.tier p { color: var(--muted); font-size: 13.5px }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 28px }
+code { font-family: var(--mono); font-size: 13px }
+footer { color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); padding-top: 16px }
+a { color: var(--grass) }
+:focus-visible { outline: 2px solid var(--grass); outline-offset: 2px }
+</style>
+<style>
+nav.top { display: flex; flex-wrap: wrap; gap: 8px 18px; font: 500 13px/1.4 var(--mono) }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; text-decoration: none; color: var(--fg) }
+.card b { font-family: var(--display); font-size: 17px; font-weight: 600; color: var(--grass) }
+.card span { color: var(--muted); font-size: 14px }
+table.small { min-width: 720px }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="eyebrow">ai-setup · theprototype.app</div>
+  <h1>Connect any AI to theprototype</h1>
+  <p class="lede">Guides for running a model on your own computer or an agent that builds in your scene, plus a bench: the same small building job given to 17 model setups, with a picture of each result and speed numbers on a Mac and a GPU PC.</p>
+  <nav class="top"><a href="#start">Start here</a><a href="#pick">Which model</a><a href="#builds">The builds</a><a href="#speed">Speed</a><a href="https://github.com/theprototype-app/ai-setup">The repository</a></nav>
+</header>
+
+<section id="start">
+  <h2>Start here</h2>
+  <div class="cards">
+    <a class="card" href="https://github.com/theprototype-app/ai-setup/tree/main/local-models"><b>Run a model locally</b><span>Mac (MLX, Ollama), Windows (Ollama, LM Studio), Linux (vLLM, llama.cpp).</span></a>
+    <a class="card" href="https://github.com/theprototype-app/ai-setup/tree/main/agents"><b>An agent that builds</b><span>Claude Code, OpenCode, or the agent repl, connected to your scene.</span></a>
+    <a class="card" href="https://github.com/theprototype-app/ai-setup/tree/main/gateway"><b>Share a model on your network</b><span>A small gateway with a key, or a Cloudflare Tunnel.</span></a>
+    <a class="card" href="https://github.com/theprototype-app/ai-setup/blob/main/troubleshooting.md"><b>Something failed</b><span>The errors we hit, and the fix for each.</span></a>
+  </div>
+  <p>The simplest setup is one machine: the model and the browser on the same computer, over <code>http://localhost</code>.</p>
+</section>
+
+<section id="pick">
+  <h2>Which model</h2>
+  <div class="tablebox"><table class="small">
+    <thead><tr><th>Your machine</th><th>Pick</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td>24–32 GB Mac, or a 24 GB GPU</td><td><b>Qwen3.8 27B</b>, 4-bit, thinking off</td><td>the only small model that built the whole scene; 15 GB</td></tr>
+      <tr><td>same, and speed matters more</td><td><b>Qwen3.6 35B-A3B</b>, 4-bit, thinking on</td><td>built the whole scene; 2–3× faster than Qwen3.8; 20 GB</td></tr>
+      <tr><td>192 GB+ Mac</td><td><b>DeepSeek V4.1 Flash</b>, Q2</td><td>built the whole scene; a steady 55 tok/s even at 100k</td></tr>
+      <tr><td>anything, best result</td><td>Claude (Haiku is enough here)</td><td>richest builds, about a minute</td></tr>
+    </tbody>
+  </table></div>
+  <p>Avoid for agent work (no usable build): MiniMax M2.1, Llama 3.3 70B, Llama 4 Scout, Mistral Medium 3.5, and Qwen3.8 with thinking on.</p>
+</section>
+
+<section id="builds">
+  <h2>The builds</h2>
+  <p>The job: on a 16 m plot, build grass, a low fence with a gate gap, a dog house with a roof, a bowl, a bone, a ball and a tree, check the scene, then say DONE. One run per model, scored 0–5 by eye from the finished scene. Local models ran through the agent repl in text mode (no screenshot tool); Claude ran through Claude Code. Every number was taken with the agent's full tool list (about 64k prompt tokens per request); a shorter list for local models is planned.</p>
+  <div class="wall">
+    <figure><img src="img/opus-iso.png" alt="Claude Opus build: a full dog park"><figcaption><span class="name">Claude Opus 5.5</span><span class="chip c5">5 / 5</span><span class="note">52 objects · 74 s</span></figcaption></figure>
+    <figure><img src="img/sonnet-iso.png" alt="Claude Sonnet build"><figcaption><span class="name">Claude Sonnet 5.5</span><span class="chip c4">4 / 5</span><span class="note">42 objects · 40 s</span></figcaption></figure>
+    <figure><img src="img/haiku-iso.png" alt="Claude Haiku build"><figcaption><span class="name">Claude Haiku 5.5</span><span class="chip c4">4 / 5</span><span class="note">43 objects · 70 s</span></figcaption></figure>
+    <figure><img src="img/qwen38-m-iso.png" alt="Qwen3.8 build: fenced lawn with gate, dog house, bowl, bone and tree"><figcaption><span class="name">Qwen3.8 27B · thinking off</span><span class="chip c4">4 / 5</span><span class="note">35 objects · 181 s · every part, gate in the fence</span></figcaption></figure>
+    <figure><img src="img/deepseek41-iso.png" alt="DeepSeek V4.1 Flash build"><figcaption><span class="name">DeepSeek V4.1 Flash · Q2</span><span class="chip c4">4 / 5</span><span class="note">16 objects in one call · 73 s · cut off before its check (context limit)</span></figcaption></figure>
+    <figure><img src="img/deepseek41-think-r2-iso.png" alt="DeepSeek V4.1 Flash thinking-on rerun: fenced lawn with gate, roofed house, tree, bowl, bone and red ball"><figcaption><span class="name">DeepSeek V4.1 Flash · thinking on · rerun</span><span class="chip c4">4 / 5</span><span class="note">17 objects · 401 s · every part, plain shapes; the thinking-off rerun built the same layout in 90 s</span></figcaption></figure>
+    <figure><img src="img/qwen36-think-iso.png" alt="Qwen3.6 thinking build: rail fence, red-roofed house, big tree"><figcaption><span class="name">Qwen3.6 35B-A3B · thinking on</span><span class="chip c4">4 / 5</span><span class="note">26 objects · 400 s · rail fence; the tree is oversized</span></figcaption></figure>
+    <figure><img src="img/muse-glimmer-iso.png" alt="Muse Glimmer build"><figcaption><span class="name">Muse Glimmer 30B</span><span class="chip c3">3 / 5</span><span class="note">13 objects · 203 s · all parts, flat roof, tiny items</span></figcaption></figure>
+    <figure><img src="img/qwen36-m-iso.png" alt="Qwen3.6 thinking off build: partial fence and a mushroom-like house"><figcaption><span class="name">Qwen3.6 35B-A3B · thinking off</span><span class="chip c2">2 / 5</span><span class="note">15 objects · 42 s · two fence sides, odd house</span></figcaption></figure>
+    <figure><img src="img/coder-next-iso.png" alt="Qwen3-Coder-Next build: thick walls and a white box"><figcaption><span class="name">Qwen3-Coder-Next 80B-A3B</span><span class="chip c2">2 / 5</span><span class="note">17 objects · 51 s · parts there, wrong scale</span></figcaption></figure>
+    <figure><img src="img/gptoss-m-iso.png" alt="gpt-oss build: loose unit cubes"><figcaption><span class="name">gpt-oss 120B</span><span class="chip c1">1 / 5</span><span class="note">14 objects · 165 s · every part is a cube</span></figcaption></figure>
+    <figure><img src="img/glm47-m-iso.png" alt="GLM-4.7 build: one giant brown slab"><figcaption><span class="name">GLM-4.7-Flash</span><span class="chip c1">1 / 5</span><span class="note">19 objects · 608 s · huge slab covers the plot</span></figcaption></figure>
+    <figure><img src="img/devstral-m-iso.png" alt="Devstral build: standing grass and crossing beams"><figcaption><span class="name">Devstral Small 2 24B</span><span class="chip c1">1 / 5</span><span class="note">11 objects · 136 s · grass stands on its edge</span></figcaption></figure>
+    <figure><img src="img/gemma4-m-iso.png" alt="Gemma build: standing grass, beams off the plot"><figcaption><span class="name">Gemma 4 26B-A4B</span><span class="chip c1">1 / 5</span><span class="note">13 objects · 65 s · grass on its edge, parts off the plot</span></figcaption></figure>
+    <figure><img src="img/mistral-small4-iso.png" alt="Mistral Small 4 plot: empty"><figcaption><span class="name">Mistral Small 4 119B</span><span class="chip c1">1 / 5</span><span class="note">5 objects · 107 s · none of them on its plot</span></figcaption></figure>
+  </div>
+  <p>Scored 0 (no build at all): MiniMax M2.1, Llama 3.3 70B, Llama 4 Scout (wrote its tool calls as plain text), Mistral Medium 3.5, Qwen3.8 with thinking on (spent its whole output thinking). Full table: <a href="https://github.com/theprototype-app/ai-setup/blob/main/benchmarks/README.md">benchmarks</a>.</p>
+</section>
+
+<section id="speed">
+  <h2>Speed</h2>
+  <p><b>Mac Studio, M5 Ultra, 256 GB</b> (MLX 4-bit; one server at a time). “Wait at 100k” is the time to the first token of a 100k-token prompt.</p>
+  <div class="tablebox"><table class="small">
+    <thead><tr><th>Model</th><th class="n">Output tok/s<span class="sub">1k / 32k / 100k</span></th><th class="n">Wait at 100k</th><th class="n">Power</th><th class="n">Tokens / joule</th></tr></thead>
+    <tbody>
+      <tr><td>Qwen3.6 35B-A3B</td><td class="n">138 / 123 / 98</td><td class="n">31 s</td><td class="n">40 W</td><td class="n">3.05</td></tr>
+      <tr><td>Gemma 4 26B-A4B</td><td class="n">132 / 84 / 48</td><td class="n">33 s</td><td class="n">50 W</td><td class="n">2.42</td></tr>
+      <tr><td>GLM-4.7-Flash</td><td class="n">96 / 71 / 41</td><td class="n">207 s</td><td class="n">39 W</td><td class="n">2.19</td></tr>
+      <tr><td>Devstral Small 2 24B</td><td class="n">61 / 47 / 27</td><td class="n">96 s</td><td class="n">57 W</td><td class="n">0.85</td></tr>
+      <tr><td>Qwen3.8 27B</td><td class="n">50 / 45 / 36</td><td class="n">96 s</td><td class="n">48 W</td><td class="n">0.82</td></tr>
+      <tr><td>DeepSeek V4.1 Flash Q2</td><td class="n">56 / 55 / 54</td><td class="n">75 s</td><td class="n">79 W</td><td class="n">0.53</td></tr>
+    </tbody>
+  </table></div>
+  <p><b>Desktop PC, RTX 4090 24 GB</b> (llama.cpp CUDA, GGUF Q4_K_M, all layers on the GPU). “Wait at 64k” is the time to read a 64k-token prompt, about one agent request with the full tool list. Power is the graphics card alone.</p>
+  <div class="tablebox"><table class="small">
+    <thead><tr><th>Model</th><th class="n">Output tok/s<span class="sub">1k / 32k / 64k</span></th><th class="n">Wait at 64k</th><th class="n">GPU power</th><th class="n">Tokens / joule</th><th class="n">Fits on the GPU up to</th></tr></thead>
+    <tbody>
+      <tr><td>Qwen3.6 35B-A3B</td><td class="n">178 / 154 / 135</td><td class="n">8.6 s</td><td class="n">241 W</td><td class="n">0.71</td><td class="n">64k</td></tr>
+      <tr><td>Gemma 4 26B-A4B</td><td class="n">149 / 130 / 118</td><td class="n">9.1 s</td><td class="n">254 W</td><td class="n">0.58</td><td class="n">128k</td></tr>
+      <tr><td>Devstral Small 2 24B</td><td class="n">53 / 40 / –</td><td class="n">10 s at 32k</td><td class="n">324 W</td><td class="n">0.16</td><td class="n">32k</td></tr>
+      <tr><td>Qwen3.8 27B</td><td class="n">46 / 41 / 37</td><td class="n">26 s</td><td class="n">328 W</td><td class="n">0.14</td><td class="n">64k</td></tr>
+    </tbody>
+  </table></div>
+  <ul class="list">
+    <li>The GPU reads prompts 3–4× faster than the Mac; writing speed is close.</li>
+    <li>The Mac does 4–6× more work per joule.</li>
+    <li>On a 24 GB card, memory is the limit: past the last column, Windows quietly moves part of the model to system memory and it slows to a crawl.</li>
+  </ul>
+</section>
+
+<footer>Scenes built in <a href="https://theprototype.app">theprototype.app</a>, 1–3 Dec 2026. Model weights belong to their makers under their own licences (Qwen, Gemma, GLM, DeepSeek, gpt-oss: open licences; Devstral, Mistral and Muse: their makers’ licences); the pictures show scenes built through the app. One run per model: a second run could move any score by a point.</footer>
+</div>
+</body>
+</html>

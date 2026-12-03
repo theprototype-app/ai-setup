@@ -1,0 +1,58 @@
+# Gateway: HTTPS on :8443, only GET /v1/models and POST /v1/chat/completions (and their CORS preflights).
+# Every call goes through local-ai-auth.py (127.0.0.1:8662): key, failed-key rate limit, model allow-list,
+# then it streams to the model server. Anything else is a 404. Clients outside the ranges below are dropped.
+#
+# Run:  LAN_IP=192.0.2.10 caddy run --config Caddyfile
+# Certificate: "tls internal" = Caddy's own local CA. Copy its root certificate to each client by hand
+# (and set NODE_EXTRA_CA_CERTS for Node agents, see ../troubleshooting.md). Or use a real certificate for a real name.
+{
+	admin off
+	skip_install_trust
+	auto_https disable_redirects
+	default_bind 127.0.0.1 {$LAN_IP}
+}
+
+(lan_only) {
+	@outside not remote_ip 127.0.0.0/8 192.0.2.0/24 198.51.100.0/24
+	abort @outside
+}
+
+https://{$LAN_IP}:8443, https://localhost:8443, https://gateway.example.com:8443 {
+	tls internal
+	log {
+		output file /var/log/gateway/access.log
+		format filter {
+			request>headers>Authorization delete
+			request>headers>Cookie delete
+		}
+	}
+	route {
+		import lan_only
+		@preflight {
+			method OPTIONS
+			path /v1/models /v1/chat/completions
+		}
+		# Answered here. A browser never lets "Allow-Headers: *" cover Authorization, so echo the headers it asks
+		# for. Allow-Private-Network is for Chrome's local-network check (public page -> private address).
+		header @preflight {
+			Access-Control-Allow-Origin *
+			Access-Control-Allow-Methods "GET, POST, OPTIONS"
+			Access-Control-Allow-Headers "{http.request.header.Access-Control-Request-Headers}"
+			Access-Control-Allow-Private-Network true
+			Access-Control-Max-Age 600
+			Vary "Access-Control-Request-Headers"
+		}
+		respond @preflight 204
+		@api {
+			expression ({method} == "GET" && {path} == "/v1/models") || ({method} == "POST" && {path} == "/v1/chat/completions")
+		}
+		reverse_proxy @api 127.0.0.1:8662 {
+			header_up X-Client-IP {remote_host}
+			flush_interval -1
+			transport http {
+				response_header_timeout 15m
+			}
+		}
+		respond 404
+	}
+}
