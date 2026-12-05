@@ -1,6 +1,6 @@
 """Local text-to-speech (127.0.0.1:8607): ONE OpenAI-style /v1/audio/speech where "model" picks the engine.
   kokoro        English (US/UK voices), Kokoro-82M MLX
-  piper-irina   Russian,  piper-dmitri Russian,  piper-lessac English   (Piper runs as its own process, 127.0.0.1:8608)
+  piper-irina   Russian,  piper-dmitri Russian,  piper-lessac English   (Piper runs as its own process: its own HTTP server, 127.0.0.1:8608)
   qwen3-tts     Russian + English, Qwen3-TTS 1.7B MLX, streaming; loads on first use, unloads after idle
 Also GET /v1/models and GET /v1/voices (for a settings dropdown). Run with $VOICE_HOME/venvs/voice/bin/python."""
 import http.client, json, os, queue, sys, threading, time
@@ -146,28 +146,33 @@ def _qwen(eng, text, voice, lang):
         yield getattr(r, "sample_rate", None) or getattr(m, "sample_rate", 24000), np.array(r.audio, dtype=np.float32).reshape(-1)
 
 
+# Piper's own HTTP server (python -m piper_tts.http_server, one process on 127.0.0.1:8608) loads voices by model file name.
+PIPER_FILES = {"irina": "ru_RU-irina-medium", "dmitri": "ru_RU-dmitri-medium", "lessac": "en_US-lessac-medium"}
+
+
 def gen_piper(text, voice, speed):
+    """POST /synthesize to Piper's own server: JSON {voice, text, length_scale}, answer = one complete WAV. All three voices
+    have length_scale 1.0, so speed s is length_scale 1/s. The WAV is cut into short pieces so the audio pipeline is unchanged."""
+    import io, wave
     try:
         c = http.client.HTTPConnection("127.0.0.1", PIPER_PORT, timeout=60)
-        c.request("POST", "/synth", json.dumps({"voice": voice, "text": text, "speed": speed}), {"Content-Type": "application/json"})
+        c.request("POST", "/synthesize", json.dumps({"voice": PIPER_FILES.get(voice, voice), "text": text, "length_scale": 1.0 / max(speed, 0.25)}),
+                  {"Content-Type": "application/json"})
         r = c.getresponse()
+        body = r.read() if r.status == 200 else b""
+        status = r.status
+        c.close()
     except OSError:
         raise HTTPException(503, "the Piper service (voice-piper, port %d) is not running" % PIPER_PORT)
-    if r.status != 200:
+    if status != 200:
         raise HTTPException(502, "piper refused the request")
-    sr, carry = int(r.getheader("X-Sample-Rate", "22050")), b""
-    try:
+    with wave.open(io.BytesIO(body), "rb") as w:
+        sr, n = w.getframerate(), w.getnframes()
         while True:
-            b = r.read1(65536) if hasattr(r, "read1") else r.read(65536)
+            b = w.readframes(8192)
             if not b:
                 break
-            b = carry + b
-            n = len(b) // 2 * 2
-            carry = b[n:]
-            if n:
-                yield sr, np.frombuffer(b[:n], dtype="<i2").astype(np.float32) / 32768.0
-    finally:
-        c.close()
+            yield sr, np.frombuffer(b, dtype="<i2").astype(np.float32) / 32768.0
 
 
 def pick(req):

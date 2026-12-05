@@ -64,18 +64,29 @@ model name `auto` picks Piper `irina` for Russian text and Kokoro for English te
 `GET /v1/models` lists the models with their languages and voices, and `GET /v1/voices?model=...`
 lists voices, so a settings page can offer a drop-down.
 
-### Piper wrapper contract
+### Piper contract
 
-The text-to-speech service reaches Piper over HTTP on `127.0.0.1:8608` (Piper's code is GPL-3.0, so it runs as its own
-process and is never imported by the other servers). Anything that answers this will do:
+The text-to-speech service reaches Piper over HTTP on `127.0.0.1:8608`. Piper's code is GPL-3.0, so it runs as its own process
+and none of its code is in this repository or imported by the other servers. The process is **Piper's own HTTP server**, which
+the `piper-tts` package ships (install it with `pip install "piper-tts[http]"`; module `piper_tts.http_server`, version 1.9.0 checked):
 
-- `POST /synth`, JSON `{"voice": "irina", "text": "...", "speed": 1.0}` (`voice`: `irina`, `dmitri` or `lessac`; `speed` 0.5 to 2;
-  text up to 4096 characters). Answer: `200`, `Content-Type: audio/L16`, header `X-Sample-Rate`, chunked raw PCM
-  (16-bit little-endian, mono), one chunk per sentence. `400` for a bad voice or text.
-- `GET /voices`: `{"voices": [{"id", "language", "file"}]}` for the voices whose model file exists. `GET /health`: `{"ok": true, ...}`.
+```
+python -m piper_tts.http_server -m ru_RU-irina-medium --host 127.0.0.1 --port 8608 --data-dir <folder with the voice files>
+```
 
-The Mac install writes such a wrapper on your machine with `mac/server/make-piper-server.sh` (it needs `piper-tts` in the
-Piper environment); the repository itself holds no Piper-importing file.
+Always pass `--host 127.0.0.1`: Piper's default is `0.0.0.0` (every network interface). `-m` is the voice that is loaded at
+start; other voices in `--data-dir` are loaded on their first request. The calls our `tts` service makes:
+
+- `POST /synthesize`, JSON `{"voice": "ru_RU-irina-medium", "text": "...", "length_scale": 1.0}`. Answer: one complete WAV
+  (mono, 16-bit, the voice's own sample rate). `length_scale` is the inverse of speed: our `speed` 1.5 is `length_scale` 0.67
+  (all three voices have a base of 1.0). An unknown `voice` silently falls back to the loaded voice, so the `tts` service
+  maps the short names (`irina`, `dmitri`, `lessac`) to the file names itself.
+- `GET /health`: `{"status": "healthy"}` with status 200 (the `tts` service uses only the status code).
+
+What differs from a purpose-built streaming wrapper, and what `tts_server.py` does about it: Piper's own server answers after
+the whole text is synthesized, so the first audio comes after the full sentence (Piper is fast: about 0.1 s for a short
+sentence on an M-series Mac) instead of per sentence; `tts_server.py` cuts the WAV into short pieces so the rest of the audio
+path is unchanged. Anything else that answers these two calls on :8608 will do.
 
 The servers in [mac/](mac/) follow the two endpoints above exactly; [linux-nvidia/](linux-nvidia/) describes the same
 contract for a PC.

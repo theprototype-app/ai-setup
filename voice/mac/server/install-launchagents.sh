@@ -10,13 +10,18 @@ mkdir -p $PLD $VH/logs $VH/run
 # (default: https://theprototype.app and http(s)://localhost or 127.0.0.1 on any port)
 ORIG=""; [[ -n $VOICE_ALLOW_ORIGINS ]] && ORIG="
     <key>VOICE_ALLOW_ORIGINS</key><string>$VOICE_ALLOW_ORIGINS</string>"
-mk() {  # name venv script
+mk() {  # name venv script   (script "-" = Piper's own HTTP server, run as a module)
+  if [[ $3 == - ]]; then
+    ARGV="<string>-m</string><string>piper_tts.http_server</string><string>-m</string><string>ru_RU-irina-medium</string><string>--host</string><string>127.0.0.1</string><string>--port</string><string>8608</string><string>--data-dir</string><string>$VH/models/piper</string>"
+  else
+    ARGV="<string>$here/$3</string>"
+  fi
   cat > $PLD/ai.voice.$1.plist <<PL
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>ai.voice.$1</string>
-  <key>ProgramArguments</key><array><string>$VH/venvs/$2/bin/python</string><string>-I</string><string>$here/$3</string></array>
+  <key>ProgramArguments</key><array><string>$VH/venvs/$2/bin/python</string><string>-I</string>$ARGV</array>
   <key>WorkingDirectory</key><string>$here</string>
   <key>EnvironmentVariables</key><dict>
     <key>HOME</key><string>$HOME</string>
@@ -38,7 +43,7 @@ mk() {  # name venv script
 PL
   plutil -lint $PLD/ai.voice.$1.plist >/dev/null || exit 1
 }
-mk stt voice stt_server.py; mk tts voice tts_server.py; mk piper voice-tts piper_server.py
+mk stt voice stt_server.py; mk tts voice tts_server.py; mk piper voice-tts -
 print "wrote $PLD/ai.voice.{stt,tts,piper}.plist (VOICE_HOME=$VH)"
 [[ $1 == --write-only ]] && exit 0
 for n in piper tts stt; do

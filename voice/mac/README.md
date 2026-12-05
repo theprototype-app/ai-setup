@@ -16,7 +16,7 @@ Everything lives under one folder, here `~/voice-lab` (any folder works; set `VO
 
 ```
 ~/voice-lab/
-  server/      the Python files from this repository, plus piper_server.py made on your machine (step 1)
+  server/      the Python files from this repository
   bin/         voice-start, voice-stop, voice-profile
   venvs/       voice/ and voice-tts/ (two Python environments)
   models/piper the Piper voices
@@ -38,12 +38,11 @@ $VOICE_HOME/venvs/voice/bin/pip install -r voice/mac/requirements-voice.txt
 $VOICE_HOME/venvs/voice/bin/python -m spacy download en_core_web_sm        # Kokoro's English text front end
 
 # Piper in its own environment: this is the only GPL-3.0 code, and nothing else imports it
-# (make-piper-server.sh writes the small Piper wrapper on your machine; see the licence note below)
+# (the [http] extra adds Flask, for Piper's own HTTP server)
 python3.12 -m venv $VOICE_HOME/venvs/voice-tts
-$VOICE_HOME/venvs/voice-tts/bin/pip install piper-tts==1.9.0
-$VOICE_HOME/venvs/voice-tts/bin/python -m piper.download_voices --download-dir $VOICE_HOME/models/piper \
+$VOICE_HOME/venvs/voice-tts/bin/pip install "piper-tts[http]==1.9.0"
+$VOICE_HOME/venvs/voice-tts/bin/python -m piper_tts.download_voices --download-dir $VOICE_HOME/models/piper \
   ru_RU-irina-medium ru_RU-dmitri-medium en_US-lessac-medium
-sh $VOICE_HOME/server/make-piper-server.sh      # writes $VOICE_HOME/server/piper_server.py
 ```
 
 Download the models once, with the network on (the agents later run with `HF_HUB_OFFLINE=1`, so they
@@ -57,10 +56,9 @@ $VOICE_HOME/venvs/voice/bin/hf download mlx-community/Qwen3-TTS-12Hz-1.7B-Custom
 ```
 
 The Piper code is GPL-3.0 and each voice has its own licence (see the voice's model card in the Piper
-voices repository). This repository holds no Piper-importing code: the small wrapper that serves Piper over HTTP
-(`piper_server.py`) is written on your machine by `server/make-piper-server.sh` next to your own `piper-tts` install, so it
-is never distributed from here. It runs as its own process and the other servers only call it over HTTP. The contract it
-serves is in [../README.md](../README.md) ("Piper wrapper contract"); anything that answers it on :8608 will do.
+voices repository). This repository holds no Piper code: the Piper agent runs the HTTP server that
+the `piper-tts` package ships (`python -m piper_tts.http_server`, bound to 127.0.0.1:8608), and the other servers only call it
+over HTTP. The two calls and what differs from a streaming wrapper are in [../README.md](../README.md) ("Piper contract").
 
 Then write the three LaunchAgents and start them:
 
