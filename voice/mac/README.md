@@ -16,7 +16,7 @@ Everything lives under one folder, here `~/voice-lab` (any folder works; set `VO
 
 ```
 ~/voice-lab/
-  server/      the Python files from this repository (server/ and piper/ together, flat)
+  server/      the Python files from this repository, plus piper_server.py made on your machine (step 1)
   bin/         voice-start, voice-stop, voice-profile
   venvs/       voice/ and voice-tts/ (two Python environments)
   models/piper the Piper voices
@@ -29,7 +29,7 @@ Everything lives under one folder, here `~/voice-lab` (any folder works; set `VO
 ```
 export VOICE_HOME=~/voice-lab
 mkdir -p $VOICE_HOME/{server,bin,models/piper,samples,run,logs}
-cp voice/mac/server/* voice/mac/piper/piper_server.py $VOICE_HOME/server/
+cp voice/mac/server/* $VOICE_HOME/server/
 cp voice/mac/bin/* $VOICE_HOME/bin/
 
 # the main environment: speech to text, Kokoro, Qwen3-TTS, the HTTP layer
@@ -38,10 +38,12 @@ $VOICE_HOME/venvs/voice/bin/pip install -r voice/mac/requirements-voice.txt
 $VOICE_HOME/venvs/voice/bin/python -m spacy download en_core_web_sm        # Kokoro's English text front end
 
 # Piper in its own environment: this is the only GPL-3.0 code, and nothing else imports it
+# (make-piper-server.sh writes the small Piper wrapper on your machine; see the licence note below)
 python3.12 -m venv $VOICE_HOME/venvs/voice-tts
 $VOICE_HOME/venvs/voice-tts/bin/pip install piper-tts==1.9.0
 $VOICE_HOME/venvs/voice-tts/bin/python -m piper.download_voices --download-dir $VOICE_HOME/models/piper \
   ru_RU-irina-medium ru_RU-dmitri-medium en_US-lessac-medium
+sh $VOICE_HOME/server/make-piper-server.sh      # writes $VOICE_HOME/server/piper_server.py
 ```
 
 Download the models once, with the network on (the agents later run with `HF_HUB_OFFLINE=1`, so they
@@ -55,8 +57,10 @@ $VOICE_HOME/venvs/voice/bin/hf download mlx-community/Qwen3-TTS-12Hz-1.7B-Custom
 ```
 
 The Piper code is GPL-3.0 and each voice has its own licence (see the voice's model card in the Piper
-voices repository). `piper/piper_server.py` is the one file here that imports Piper, so it carries the
-same GPL-3.0-or-later licence; it runs as its own process and the other servers only call it over HTTP.
+voices repository). This repository holds no Piper-importing code: the small wrapper that serves Piper over HTTP
+(`piper_server.py`) is written on your machine by `server/make-piper-server.sh` next to your own `piper-tts` install, so it
+is never distributed from here. It runs as its own process and the other servers only call it over HTTP. The contract it
+serves is in [../README.md](../README.md) ("Piper wrapper contract"); anything that answers it on :8608 will do.
 
 Then write the three LaunchAgents and start them:
 
@@ -140,8 +144,10 @@ ssh -N -L 8606:127.0.0.1:8606 -L 8607:127.0.0.1:8607 user@192.0.2.10
 
 then use `http://localhost:8606/v1` and `http://localhost:8607/v1` in the app as above.
 
-To limit which web pages can call the services (they answer any page by default), set the list when you
-install the agents, for example
+Which web pages may call the services: by default only `https://theprototype.app` and pages on `localhost` or
+`127.0.0.1` (any port, http or https); a page on any other site is refused with 403. To narrow or widen the list, set it
+when you install the agents; the value is the whole list, comma-separated, `host:*` means any port, `*` means every page
+(only if you mean it), for example
 `VOICE_ALLOW_ORIGINS="https://theprototype.app" $VOICE_HOME/server/install-launchagents.sh`.
 
 ## 6. Stop, remove

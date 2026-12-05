@@ -64,7 +64,20 @@ model name `auto` picks Piper `irina` for Russian text and Kokoro for English te
 `GET /v1/models` lists the models with their languages and voices, and `GET /v1/voices?model=...`
 lists voices, so a settings page can offer a drop-down.
 
-The servers in [mac/](mac/) follow this exactly; [linux-nvidia/](linux-nvidia/) describes the same
+### Piper wrapper contract
+
+The text-to-speech service reaches Piper over HTTP on `127.0.0.1:8608` (Piper's code is GPL-3.0, so it runs as its own
+process and is never imported by the other servers). Anything that answers this will do:
+
+- `POST /synth`, JSON `{"voice": "irina", "text": "...", "speed": 1.0}` (`voice`: `irina`, `dmitri` or `lessac`; `speed` 0.5 to 2;
+  text up to 4096 characters). Answer: `200`, `Content-Type: audio/L16`, header `X-Sample-Rate`, chunked raw PCM
+  (16-bit little-endian, mono), one chunk per sentence. `400` for a bad voice or text.
+- `GET /voices`: `{"voices": [{"id", "language", "file"}]}` for the voices whose model file exists. `GET /health`: `{"ok": true, ...}`.
+
+The Mac install writes such a wrapper on your machine with `mac/server/make-piper-server.sh` (it needs `piper-tts` in the
+Piper environment); the repository itself holds no Piper-importing file.
+
+The servers in [mac/](mac/) follow the two endpoints above exactly; [linux-nvidia/](linux-nvidia/) describes the same
 contract for a PC.
 
 ## Settings in the app
@@ -91,6 +104,6 @@ Spoken replies use the same kind of fields once your version of the app has them
 
 The servers have no sign-in. They listen on `127.0.0.1` only, so only programs on the same
 computer can reach them; keep it that way. To use them from another computer, forward the ports
-over SSH (see [mac/](mac/)), do not open them to the network. By default any web page you open can
-send them a request (they answer CORS with `*`); restrict that with `VOICE_ALLOW_ORIGINS`, see
-[mac/](mac/). Requests and their text are never written to the logs.
+over SSH (see [mac/](mac/)), do not open them to the network. A web page in your browser can call them only
+if it is on the allow-list: by default `https://theprototype.app` and `localhost` / `127.0.0.1` pages (any port); any
+other site gets 403. Change the list with `VOICE_ALLOW_ORIGINS`, see [mac/](mac/). Requests and their text are never written to the logs.
