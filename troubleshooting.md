@@ -123,3 +123,29 @@ and forgets what it built. Set the real window, see [OpenCode](agents/opencode.m
 
 `@theprototype/agent` uses a headless Chromium, about 100 MB, downloaded once, unless Chrome, Edge or
 Chromium is installed. Node 20 or newer is required.
+
+## Voice: the mic or the spoken reply says "Could not reach"
+
+Same as above, with the voice services: check them first, then CORS.
+
+```
+curl -s http://127.0.0.1:8606/health     # speech to text; {"ok":true,...}
+curl -s http://127.0.0.1:8607/health     # text to speech; "piper_up":true when Piper answers too
+```
+
+If either does not answer, `voice-start` (or `systemctl --user start ...` on Linux) and read the log in
+`$VOICE_HOME/logs/`. If they answer, the browser is refusing: the services reply to the preflight for a
+public page calling a local address (`Access-Control-Allow-Private-Network`); if you limited
+`VOICE_ALLOW_ORIGINS`, the page's origin has to be in that list. See [voice/](voice/).
+
+## Voice: the first answer is slow, later ones are fast
+
+A model is loaded the first time it is used (1 to 5 seconds, Qwen3-TTS more) and dropped when it has been
+idle, to give the memory back. Load the ones you use ahead of time with `voice-profile <name>`; it loads
+its models and unloads the rest. Raise `VOICE_IDLE_*_S` in the agent's plist to keep a model longer.
+
+## Voice: a service on a Mac answers three times slower than the same command in a terminal
+
+A LaunchAgent with `ProcessType` `Background` is run on the slow cores. For a service that answers
+requests, use `Interactive` (or leave the key out). Piper went from about 150 ms to about 45 ms for one
+sentence after this change; the install script in [voice/mac](voice/mac/) already writes `Interactive`.
