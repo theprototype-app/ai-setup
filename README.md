@@ -13,6 +13,7 @@ Everything here is a template. Hosts, addresses, model ids and key files are pla
 | a fix for an error message | [troubleshooting.md](troubleshooting.md) |
 | to run a model on your own computer | [local-models/](local-models/) (mac, windows, linux) |
 | an agent that builds in your scene | [agents/](agents/) (Claude Code, OpenCode, the agent repl) |
+| to talk to the AI and hear it answer (local speech models) | [voice/](voice/) (Mac: scripts and profiles; Linux PC: described) |
 | to use a model from another machine | [gateway/](gateway/) (Caddy plus a key helper), or its Cloudflare Tunnel option |
 | numbers across models | [benchmarks/](benchmarks/), or the [bench page with pictures](https://theprototype-app.github.io/ai-setup/) |
 
@@ -27,6 +28,7 @@ local-models/
   mac/                  MLX, Ollama
   windows/              Ollama, LM Studio
   linux/                vLLM, llama.cpp
+voice/                  speech to text and spoken replies: Mac servers + profiles, Linux/NVIDIA notes
 agents/                 Claude Code, OpenCode, the agent repl
 gateway/                Caddy config, key helper, Cloudflare Tunnel option
 benchmarks/             agent bench across local models and Claude: which model to pick

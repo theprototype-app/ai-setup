@@ -1,0 +1,10 @@
+#!/bin/zsh
+# Start the three voice services (Piper first). They are LaunchAgents: they also start at login and restart if they die.
+for n in piper tts stt; do
+  launchctl bootstrap gui/$(id -u) $HOME/Library/LaunchAgents/ai.voice.$n.plist 2>&1 | grep -v -i "already\|Input/output error"
+  launchctl kickstart gui/$(id -u)/ai.voice.$n 2>/dev/null
+done
+for p in 8608 8607 8606; do
+  for i in {1..60}; do curl -s -m 2 -o /dev/null http://127.0.0.1:$p/health && break; sleep 1; done
+  curl -s -m 3 -o /dev/null http://127.0.0.1:$p/health && print "port $p: up" || { print -u2 "port $p: not answering (see the logs/ folder)"; exit 1; }
+done
