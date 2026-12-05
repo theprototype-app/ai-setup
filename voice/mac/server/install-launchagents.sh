@@ -6,7 +6,8 @@ here=${0:A:h}
 VH=${VOICE_HOME:-${here:h}}
 PLD=$HOME/Library/LaunchAgents
 mkdir -p $PLD $VH/logs $VH/run
-# VOICE_ALLOW_ORIGINS="https://theprototype.app,http://localhost:5173" limits which web pages may call the services (default: any)
+# VOICE_ALLOW_ORIGINS="https://theprototype.app,http://localhost:*" replaces the default list of web pages that may call the services
+# (default: https://theprototype.app and http(s)://localhost or 127.0.0.1 on any port)
 ORIG=""; [[ -n $VOICE_ALLOW_ORIGINS ]] && ORIG="
     <key>VOICE_ALLOW_ORIGINS</key><string>$VOICE_ALLOW_ORIGINS</string>"
 mk() {  # name venv script

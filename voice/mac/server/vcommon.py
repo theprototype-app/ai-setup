@@ -5,17 +5,37 @@ import gc, io, os, struct, subprocess, threading, time
 # The folder that holds run/ (pid files), logs/, models/piper and the voice server folder itself.
 VOICE_HOME = os.path.abspath(os.path.expanduser(os.environ.get("VOICE_HOME") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")))
 
-ORIGINS = os.environ.get("VOICE_ALLOW_ORIGINS", "*")  # "*" or a comma-separated list of origins
+# Which web pages may call the services. Default: the app and local dev pages (any port) only, so no other page you open can
+# drive your voice services. VOICE_ALLOW_ORIGINS is the WHOLE list when set (comma-separated origins; "host:*" = any port;
+# "*" = any page, only if you mean it).
+DEFAULT_ORIGINS = ("https://theprototype.app,http://localhost:*,https://localhost:*,"
+                   "http://127.0.0.1:*,https://127.0.0.1:*")
+ORIGINS = os.environ.get("VOICE_ALLOW_ORIGINS", "").strip() or DEFAULT_ORIGINS
+_ALLOWED = [o.strip().rstrip("/") for o in ORIGINS.split(",") if o.strip()]
 MAX_UPLOAD = 60 * 1024 * 1024
 MAX_TEXT = 4096
 
 
+def origin_allowed(origin):
+    """No Origin header (curl, a program on this computer) is allowed; a browser page must be on the list."""
+    if not origin:
+        return True
+    for o in _ALLOWED:
+        if o == "*" or origin == o:
+            return True
+        if o.endswith(":*") and origin.startswith(o[:-1]) and origin[len(o) - 1:].isdigit():
+            return True
+        if o.endswith(":*") and origin == o[:-2]:
+            return True
+    return False
+
+
 def cors_headers(origin, req_headers=""):
     """Headers for a browser tab on another origin (public page -> 127.0.0.1 needs Allow-Private-Network)."""
-    if ORIGINS != "*" and origin not in [o.strip() for o in ORIGINS.split(",")]:
+    if not origin or not origin_allowed(origin):
         return {}
     h = {
-        "Access-Control-Allow-Origin": "*" if ORIGINS == "*" else origin,
+        "Access-Control-Allow-Origin": "*" if "*" in _ALLOWED else origin,
         "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
         "Access-Control-Allow-Headers": req_headers or "authorization, content-type",
         "Access-Control-Allow-Private-Network": "true",
@@ -33,6 +53,8 @@ def add_cors(app):
     @app.middleware("http")
     async def _cors(request: Request, call_next):
         origin = request.headers.get("origin", "")
+        if not origin_allowed(origin):  # a page that is not on the list: refuse before any work, not only hide the answer
+            return Response(status_code=403, content="origin not allowed")
         extra = cors_headers(origin, request.headers.get("access-control-request-headers", ""))
         if request.method == "OPTIONS":
             return Response(status_code=204, headers=extra)
