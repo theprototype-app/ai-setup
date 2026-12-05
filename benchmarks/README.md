@@ -1,7 +1,8 @@
 # Benchmarks
 
 An agent bench across local models and Claude, run 1–3 Dec 2026 on a Mac Studio (M5 Ultra, 256 GB).
-Two passes:
+Speed and memory on a 24 GB NVIDIA card are in [their own section](#windows--nvidia-rtx-4090-24-gb).
+The Mac bench has two passes:
 
 1. **Build:** can the model build a small scene through theprototype's agent tools?
 2. **Speed, memory and power:** each model server measured directly, without the app.
@@ -14,10 +15,12 @@ faster, and probably better at the build, once it lands; these numbers are the b
 
 | your machine | pick | why |
 |---|---|---|
-| 24–32 GB Mac, or a 24 GB GPU | **Qwen3.8 27B**, 4-bit, thinking **off** | the only small model that built the whole scene; 15 GB |
+| 24–32 GB Mac | **Qwen3.8 27B**, 4-bit, thinking **off** | the only small model that built the whole scene; 15 GB |
 | same, and speed matters more | **Qwen3.6 35B-A3B**, 4-bit, thinking **on** | built the whole scene; 2–3x faster than Qwen3.8; 20 GB |
 | 192 GB+ Mac | **DeepSeek V4.1 Flash**, Q2 via ds4 | built the whole scene, steady 55 tok/s even at 100k |
 | anything, best result | Claude (Haiku is enough for this task) | richest builds, under a minute |
+
+For a 24 GB NVIDIA card, see [Windows / NVIDIA RTX 4090](#windows--nvidia-rtx-4090-24-gb).
 
 Avoid for agent work (no usable build): MiniMax M2.1, Llama 3.3 70B, Llama 4 Scout, Mistral Medium 3.5,
 Qwen3.8 with thinking on.
@@ -79,11 +82,82 @@ What it means:
   times out of five at temperature 0.
 - **Memory.** The 15–20 GB models ran to about 250k tokens of prompt before the Mac swapped. MiniMax
   (123 GB) swapped from the start.
-- **A 24 GB GPU** holds the 15–20 GB models with a short context. These numbers are from the Mac. A GPU run
-  has not been done, so a GPU's speed will differ.
+
+## Windows / NVIDIA RTX 4090 (24 GB)
+
+Speed and memory only, run 3 Dec 2026. No scene was built on this machine, so the picks below take build
+quality from the Mac's pass 1, which used 4-bit MLX files, not the files measured here.
+
+### Short answer: which model for a 24 GB card
+
+| you want | pick | why |
+|---|---|---|
+| the best chance of a complete build | **Qwen3.8 27B**, Q4_K_M, thinking **off** | built the whole scene on the Mac; 37–46 tok/s here; context up to 64k passed the memory check |
+| more speed | **Qwen3.6 35B-A3B**, Q4_K_M, thinking **on** | built the whole scene on the Mac; 3–4x faster output than Qwen3.8; nearly fills the card |
+| the longest context that stays on the card | Gemma 4 26B-A4B, Q4_K_M | passed at 128k, but scored 1 of 5 on the Mac build |
+
+**The catch.** The full tool list alone is about 64k tokens, so the agent needs a context *larger* than 64k.
+Neither Qwen model passed the memory check at 128k, and sizes between 64k and 128k were not tried. A shorter
+tool list has **not been measured** on this card yet; the numbers here belong with the full-list baseline above.
+
+### Speed
+
+Output tok/s / prompt tok/s at three prompt depths. "VRAM peak" is the highest reading during the speed
+runs. "64k prompt" is the time to read 64k tokens, calculated from the measured prompt speed at that size.
+
+| model (Q4_K_M) | file | 1k | 8k | 32k | VRAM peak | 64k prompt |
+|---|---|---|---|---|---|---|
+| Qwen3.8 27B | 16.6 GB | 46 / 3,420 | 45 / 3,300 | 41 / 2,930 | 20.6 GiB | 26 s |
+| Qwen3.6 35B-A3B | 22.1 GB | 178 / 9,980 | 169 / 9,740 | 154 / 8,700 | 23.2 GiB | 9 s |
+| Gemma 4 26B-A4B | 16.9 GB | 149 / 10,630 | 143 / 10,300 | 130 / 8,730 | 19.1 GiB | 9 s |
+| Devstral Small 2 24B | 14.3 GB | 53 / 3,960 | 49 / 3,760 | 40 / 3,170 | 19.2 GiB (32k) | did not finish |
+
+At 64k depth, output was 37 (Qwen3.8), 135 (Qwen3.6) and 118 tok/s (Gemma 4). Devstral's 64k prompt run
+had not finished after 2.6 hours and was stopped; its other rows come from a rerun up to 32k.
+
+### Context size before it spills
+
+VRAM in use after `llama-server` loaded each context size. Every size *loaded*, so a successful start does not
+mean it fits. **spills** marks sizes where llama.cpp warned that it could not fit the model in free video
+memory (by default it wants about 1 GiB spare).
+
+| model | 8k | 32k | 64k | 128k | 256k |
+|---|---|---|---|---|---|
+| Qwen3.8 27B | 19.0 | 20.5 | 22.5 | 23.5 **spills** | 23.4 **spills** |
+| Qwen3.6 35B-A3B | 22.0 | 22.5 | 23.2 **spills** | 23.5 **spills** | 23.4 **spills** |
+| Gemma 4 26B-A4B | 18.1 | 18.6 | 19.3 | 20.6 | 23.2 **spills** |
+| Devstral Small 2 24B | 15.6 | 19.4 | 23.5 **spills** | 23.5 **spills** | 23.4 **spills** |
+
+These are context sizes, not prompts that long. Qwen3.6 is borderline at 64k: the warning appeared, yet the
+64k speed run stayed at full speed. Apart from the Devstral stall, speed after a spill was not measured.
+
+### Long run and load time
+
+| model | output tok/s, long run | GPU power | load time (8k context) |
+|---|---|---|---|
+| Qwen3.8 27B | 45 | 326 W | 16 s |
+| Qwen3.6 35B-A3B | 172 | 240 W | 19 s |
+| Gemma 4 26B-A4B | 147 | 252 W | 16 s |
+| Devstral Small 2 24B | 51 | 322 W | 12 s |
+
+The long run is 40 replies of 512 tokens back to back (about 2–8 minutes). Power is the graphics card alone,
+averaged while busy, so do not compare it with the Mac's power column. Load times may be helped by the
+operating system's file cache.
+
+### How it was measured
+
+- **Runtime:** llama.cpp b12950, the Windows CUDA 13.5 build, run natively. All layers on the GPU (`-ngl 99`),
+  flash attention on, f16 KV cache, default batch sizes (2048 / 512).
+- **Models:** unsloth's GGUF files at Q4_K_M (the "UD" variant for the Qwen and Gemma models). One at a time.
+- **Speed:** `llama-bench`, no app involved. Prompt: `-p 1024,8192,32768,65536 -n 0 -r 2`. Output:
+  `-p 0 -n 128 -d 1024,8192,32768,65536 -r 3`. Long run: `-p 0 -n 512 -r 40`.
+- **Memory:** `llama-server -c <size>` with its default 4 slots sharing one cache. VRAM from `nvidia-smi`
+  (every 500 ms during speed runs, once after each server load). It counts the whole card, including the
+  roughly 0.4–1 GiB the desktop already used.
 
 ## Not yet measured
 
 - Builds and speed with the shorter tool list (after it ships).
-- Any Windows or Linux GPU machine.
+- Builds, tool calls, recall and time to first token on a Windows GPU.
+- Linux GPU machines, and any card other than the RTX 4090.
 - More than one build run per model: a second run could move any score by a point.
