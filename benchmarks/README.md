@@ -111,9 +111,23 @@ runs. "64k prompt" is the time to read 64k tokens, calculated from the measured 
 | Qwen3.6 35B-A3B | 22.1 GB | 178 / 9,980 | 169 / 9,740 | 154 / 8,700 | 23.2 GiB | 9 s |
 | Gemma 4 26B-A4B | 16.9 GB | 149 / 10,630 | 143 / 10,300 | 130 / 8,730 | 19.1 GiB | 9 s |
 | Devstral Small 2 24B | 14.3 GB | 53 / 3,960 | 49 / 3,760 | 40 / 3,170 | 19.2 GiB (32k) | did not finish |
+| Qwen4 35B-A3B (UD-Q4_K_M, 6 expert layers on the CPU) | 35.2 GB | 84 / 1,140 | 80 / 1,520 | 91 / 1,460 | 23.1 GiB | not run |
+| Qwen4 35B-A3B (IQ1_M, fully on the card) | 21.8 GB | 121 / 770 | 116 / 800 | 117 / 910 | 14.0 GiB | not run |
 
 At 64k depth, output was 37 (Qwen3.8), 135 (Qwen3.6) and 118 tok/s (Gemma 4). Devstral's 64k prompt run
 had not finished after 2.6 hours and was stopped; its other rows come from a rerun up to 32k.
+
+**Qwen4 35B-A3B does not fit in 24 GB at Q4_K_M** (35.2 GB). Moving the experts of the first N layers to the CPU
+(`--n-cpu-moe N`, with `-ngl 99`) trades speed for room. Output tok/s with a short prompt (`-p 0 -n 128`):
+
+| layers on CPU | 40 (all) | 32 | 24 | 16 | 12 | 8 | 6 | 4 |
+|---|---|---|---|---|---|---|---|---|
+| output tok/s | 26 | 34 | 50 | 54 | 68 | 79 | **86** | 30 |
+
+6 is the fastest setting that still loads; at 4 the card runs out and speed collapses. At 6 the card is almost
+full (23.3 GiB after load at every context size up to 128k, about 0.7 GiB spare), so close other GPU programs. Time to
+read a 32k prompt is about 22 s (Qwen4 Q4_K_M) against 4 s for Qwen3.6 35B-A3B. IQ1_M is the only Qwen4 file tried that
+fits entirely; it is much faster but a very low-bit quant, so quality was not judged here.
 
 ### Context size before it spills
 
@@ -127,6 +141,8 @@ memory (by default it wants about 1 GiB spare).
 | Qwen3.6 35B-A3B | 22.0 | 22.5 | 23.2 **spills** | 23.5 **spills** | 23.4 **spills** |
 | Gemma 4 26B-A4B | 18.1 | 18.6 | 19.3 | 20.6 | 23.2 **spills** |
 | Devstral Small 2 24B | 15.6 | 19.4 | 23.5 **spills** | 23.5 **spills** | 23.4 **spills** |
+| Qwen4 35B-A3B (Q4_K_M, 6 CPU layers) | 23.2 | 23.3 | 23.3 | 23.3 | not run |
+| Qwen4 35B-A3B (IQ1_M) | 11.4 | 12.7 | 12.9 | 15.1 | not run |
 
 These are context sizes, not prompts that long. Qwen3.6 is borderline at 64k: the warning appeared, yet the
 64k speed run stayed at full speed. Apart from the Devstral stall, speed after a spill was not measured.
@@ -146,7 +162,7 @@ operating system's file cache.
 
 ### How it was measured
 
-- **Runtime:** llama.cpp b12950, the Windows CUDA 13.5 build, run natively. All layers on the GPU (`-ngl 99`),
+- **Runtime:** llama.cpp b12950, the Windows CUDA 13.5 build, run natively. The Qwen4 rows use llama.cpp b12969, the first build with Qwen4 support (same CUDA 13.5 build). All layers on the GPU (`-ngl 99`),
   flash attention on, f16 KV cache, default batch sizes (2048 / 512).
 - **Models:** unsloth's GGUF files at Q4_K_M (the "UD" variant for the Qwen and Gemma models). One at a time.
 - **Speed:** `llama-bench`, no app involved. Prompt: `-p 1024,8192,32768,65536 -n 0 -r 2`. Output:
