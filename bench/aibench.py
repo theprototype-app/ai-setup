@@ -623,7 +623,7 @@ def step_toolmap(c, v, srv, profile):
     if s['runs'] >= want:
         mark(v, 'toolmap-' + profile, dict(rc=rc))
         return 'done'
-    if rc in (6, 7):
+    if rc in (5, 6, 7):   # 5 session lost, 6 paused, 7 window budget: the next window resumes
         return 'again'
     raise RuntimeError('tool map stopped with rc %s at %d of %d runs (rerun resumes)' % (rc, s['runs'], want))
 
@@ -740,42 +740,53 @@ def cmd_run(c):
             acquire(c, True)
             log('offload after:', (c.get('offload') or {}).get('after', 'keep'))
             continue
-        if 'fetch' in steps and not done(v, 'fetch'):
-            step_fetch(c, v, False)
-        if not done(v, 'fetch'):
-            log('not fetched: skip')
-            continue
-        save_result(v, host=host_info(c))
-        heavy = lambda: [s for s in ['speed'] + ['toolmap-' + p for p in profiles] if s.split('-')[0] in steps and not done(v, s)]
-        stuck = 0
-        while heavy():
-            before = heavy()
-            acquire(c, False)
-            srv = Server(c, v)
-            again = False
-            try:
-                srv.start()
-                for s in heavy():
-                    if s == 'speed':
-                        step_speed(c, v, srv)
-                    elif step_toolmap(c, v, srv, s.split('-', 1)[1]) == 'again':
-                        again = True
-                        break
-            finally:
-                srv.stop()
-                release(c, False)
-            if heavy():
-                stuck = 0 if (heavy() != before or again) else stuck + 1
-                if stuck >= 3:
-                    raise SystemExit('%s: no progress in 3 windows' % v['key'])
-                time.sleep(int((c.get('hold') or {}).get('between_windows_s', 60)))
-        r = result(v)
-        open(os.path.join(v['dir'], 'row.md'), 'w').write(HEAD + '\n' + md_row(r) + '\n')
-        log('row:', md_row(r))
-        if 'offload' in steps and all(done(v, s) for s in ['speed'] + ['toolmap-' + p for p in profiles] if s.split('-')[0] in steps):
-            step_offload(c, v, False)
+        try:
+            run_variant(c, v, steps, profiles)
+        except (RuntimeError, OSError, urllib.error.URLError) as e:   # one bad variant must not stop an unattended run
+            log('FAILED %s: %s' % (v['key'], e))
+            save_result(v, error='%s: %s' % (time.strftime('%Y-%m-%d %H:%M'), e))
     if not dry:
         cmd_table(c)
+
+
+def progress(v, pending):
+    f = os.path.join(v['dir'], 'toolmap', 'results.jsonl')
+    return (tuple(pending), sum(1 for _ in open(f)) if os.path.exists(f) else 0)
+
+
+def run_variant(c, v, steps, profiles):
+    if 'fetch' in steps and not done(v, 'fetch'):
+        step_fetch(c, v, False)
+    if not done(v, 'fetch'):
+        log('not fetched: skip')
+        return
+    save_result(v, host=host_info(c))
+    heavy = lambda: [s for s in ['speed'] + ['toolmap-' + p for p in profiles] if s.split('-')[0] in steps and not done(v, s)]
+    stuck = 0
+    while heavy():
+        before = progress(v, heavy())
+        acquire(c, False)
+        srv = Server(c, v)
+        try:
+            srv.start()
+            for s in heavy():
+                if s == 'speed':
+                    step_speed(c, v, srv)
+                elif step_toolmap(c, v, srv, s.split('-', 1)[1]) == 'again':
+                    break
+        finally:
+            srv.stop()
+            release(c, False)
+        if heavy():
+            stuck = 0 if progress(v, heavy()) != before else stuck + 1
+            if stuck >= 3:
+                raise RuntimeError('no progress in 3 windows')
+            time.sleep(int((c.get('hold') or {}).get('between_windows_s', 60)))
+    r = result(v)
+    open(os.path.join(v['dir'], 'row.md'), 'w').write(HEAD + '\n' + md_row(r) + '\n')
+    log('row:', md_row(r))
+    if 'offload' in steps and all(done(v, s) for s in ['speed'] + ['toolmap-' + p for p in profiles] if s.split('-')[0] in steps):
+        step_offload(c, v, False)
 
 
 def main():

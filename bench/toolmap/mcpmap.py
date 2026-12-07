@@ -29,8 +29,8 @@ scrub = lambda s: LINK_RE.sub('[link]', s)
 class Bridge:
     """the agent package over MCP stdio, as a client"""
     def __init__(self, link, name, extra=()):
-        self.p = subprocess.Popen(['node', os.path.join(TREE, 'tools/agent/src/cli.js'), 'mcp', link, '--insecure', '--name', name, *extra],
-                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=HERE,
+        self.p = subprocess.Popen(['node', os.path.join(TREE, 'tools/agent/src/cli.js'), 'mcp', link, '--insecure', '--name', name, *extra] + (['--verbose'] if os.environ.get('AI_BENCH_BRIDGE_LOG') else []),
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(os.environ['AI_BENCH_BRIDGE_LOG'], 'ab') if os.environ.get('AI_BENCH_BRIDGE_LOG') else subprocess.DEVNULL, cwd=HERE,
                                   env=dict(os.environ))
         self.n = 0
         self.link = link
@@ -98,7 +98,9 @@ def cmd_probe():
     print(len(ts), 'tools:', ' '.join(t['name'] for t in ts))
     for name, a in [('list_scene', {}), ('create_objects', {'objects': [{'type': 'box', 'name': 'probe-box', 'position': [0, 0.5, 0], 'color': '#cc3333'}]}),
                     ('list_scene', {}), ('clear_scene', {'confirm': True}), ('list_scene', {})]:
-        txt, err, dt = b.call(name, a)
+        if name == 'clear_scene':
+            import runner; runner.clear(b)
+        txt, err, dt = b.call(name, a) if name != 'clear_scene' else ('(cleared through the host Allow)', False, 0.0)
         print('---', name, 'err' if err else 'ok', '%.1fs' % dt, '\n' + scrub(txt)[:700])
     b.close()
 

@@ -19,6 +19,15 @@ def alive(model):
         return None
 
 
+def clear(bridge):
+    """world reset; from 1.94 a clear asks the host (Allow / Deny): the harness host presses Allow, we fetch the answer"""
+    txt = bridge.call('clear_scene', {'confirm': True})[0]
+    try: d = json.loads(txt)
+    except ValueError: return
+    if d.get('needsConfirm') and d.get('confirmId'):
+        bridge.call('clear_scene', {'confirm': True, 'confirmId': d['confirmId'], 'wait': 30})
+
+
 def gate_closed():
     """True when a wait file exists or the pause command says no (aibench.py sets both from its config)"""
     for f in filter(None, os.environ.get('AI_BENCH_WAIT_FILES', '').split(os.pathsep)):
@@ -39,7 +48,7 @@ def run_case(bridge, model, profile, tools, system, case, cases_mod):
     names = bridge.names
     offered_names = {t['name'] for t in offered}
     # world reset + setup (harness calls, not the model)
-    bridge.call('clear_scene', {'confirm': True})
+    clear(bridge)
     for tool, a in case['setup']: bridge.call(tool, a)
     msgs = [{'role': 'system', 'content': system}, {'role': 'user', 'content': case['prompt']}]
     calls, flags, secs_model, ptok, ctok = [], set(), 0.0, 0, 0

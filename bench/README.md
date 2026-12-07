@@ -79,7 +79,9 @@ Examples: a lock tool with "take" and "release" subcommands that exits non-zero 
   On a Mac, RSS is a lower bound for MLX's unified memory.
 - **Tool map**: a headless host page of the app (from your core checkout) opens an empty scene; the app's agent
   package (`tools/agent`, the same bridge a local model gets over MCP) joins it, and the model gets one
-  plain-language task at a time, temperature 0.6, at most 8 turns. A pass is the right tool run without an
+  plain-language task at a time, temperature 0.6, at most 8 turns. The host page plays the person: it approves the
+  join and presses Allow on every question an AI edit asks (from app 1.94 a clear asks first). A localhost app with
+  no `.env` signals through core's local-dev server on port 9001, which the tool starts and stops. A pass is the right tool run without an
   error and the scene checked afterwards. **full** offers every tool; **basic** offers the bridge's
   `--tools basic` list and the model looks up the rest. The full list is about 64k tokens, so give the model
   a context of at least 96k. Tasks: `toolmap/cases.py`; verdicts: `toolmap/runner.py`.
