@@ -65,7 +65,7 @@ tool map) runs inside a hold:
 - `retry_s`: how long to wait before asking again.
 
 Examples: a lock tool with "take" and "release" subcommands that exits non-zero while another user holds it
-(`"acquire": "lab-hold take ai-bench 60 benchmark --wait 600"`), a pause file a game launcher writes
+(`"acquire": "my-lock take ai-bench 60"`, `"release": "my-lock release ai-bench"`), a pause file a game launcher writes
 (`"wait_files": ["~/gpu-paused"]`), or a script that checks for other GPU jobs.
 
 ## What it measures

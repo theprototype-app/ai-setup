@@ -15,6 +15,7 @@ Everything here is a template. Hosts, addresses, model ids and key files are pla
 | an agent that builds in your scene | [agents/](agents/) (Claude Code, OpenCode, the agent repl) |
 | to use a model from another machine | [gateway/](gateway/) (Caddy plus a key helper), or its Cloudflare Tunnel option |
 | numbers across models | [benchmarks/](benchmarks/), or the [bench page with pictures](https://theprototype-app.github.io/ai-setup/) |
+| to measure a model yourself | [bench/](bench/): one command, speed + memory + the tool test, many bit variants |
 
 The simplest setup is one machine: the model and the browser on the same computer, over
 `http://localhost`. Only reach for the gateway when the model lives somewhere else.
@@ -30,6 +31,7 @@ local-models/
 agents/                 Claude Code, OpenCode, the agent repl
 gateway/                Caddy config, key helper, Cloudflare Tunnel option
 benchmarks/             agent bench across local models and Claude: which model to pick
+bench/                  aibench.py: benchmark a model end to end on your own machine
 ```
 
 ## Coming
