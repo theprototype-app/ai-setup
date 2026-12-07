@@ -204,6 +204,37 @@ operating system's file cache.
   (every 500 ms during speed runs, once after each server load). It counts the whole card, including the
   roughly 0.4–1 GiB the desktop already used.
 
+## Bits versus score: Inkling 2 Mini
+
+Inkling 2 Mini (Thinking Machines, Nov 2026, Apache-2.0, 26.4B parameters, 3.4B active, a "looped" mixture of
+experts) from the official `thinkingmachines/Inkling-2-Mini` weights. MLX (mlx-lm 0.32.2) cannot load the looped
+layout yet, so this ran on llama.cpp 1.1.0 (build 12774, Metal) with GGUF conversions from one publisher, so the
+three variants share a recipe. One server at a time, temperature 0, 300-token reply, reasoning effort set to
+"none" (the lowest setting: the model still writes a short reasoning trace, so thinking is not fully off).
+
+| variant | bits per weight (file size / 26.4B) | file | peak memory | output tok/s at 1k / 8k / 32k | wait at 32k | tool map full | tool map basic |
+|---|---|---|---|---|---|---|---|
+| Q4_K_M | 5.65 | 18.7 GB | 23.1 GB | 49.4 / 48.3 / 44.5 | 57 s | 85 % (214 of 252) | 55 % (139 of 252) |
+| Q6_K | 7.48 | 24.7 GB | 28.1 GB | 48.7 / 46.6 / 43.9 | 57 s | 87 % (218 of 252) | 58 % (147 of 252) |
+| Q8_0 | 8.43 | 27.8 GB | 31.0 GB | 47.3 / 46.0 / 43.2 | 64 s | 84 % (211 of 252) | 53 % (133 of 252) |
+
+The tool map is 84 cases, 3 runs each, against the full tool list ("full") and against the short starter list
+where the model must ask for the others first ("basic"); a case passes only when the right tool is called with
+valid arguments. Peak memory is the server's resident size during the speed run (32k prompt). Prompt reading runs
+at about 1000 / 780 / 560 tokens per second at 1k / 8k / 32k for Q4 and Q6, slightly slower for Q8.
+
+For comparison, from the earlier MLX runs on the same machine and the same tool map: Qwen3.8 27B scores 87 %
+full and 40 % basic at 41-47 tok/s; Qwen3.6 35B-A3B scores 82 % and 32 % at 105-113 tok/s. These are a
+different runtime (MLX), so compare the scores, not the speeds.
+
+What it means:
+
+- **More bits did not buy a better score.** The three variants sit within about 3 points of each other on both
+  maps, which is inside the run-to-run spread of a 252-case, 3-run map. Q4_K_M is the one to run.
+- **Speed barely moves with bits** (49 to 47 tok/s at 1k), and the cost is memory (23 to 31 GB) and a slightly longer wait at 32k for Q8.
+- **Basic is the strong point.** All three beat Qwen3.8 and Qwen3.6 on the basic list (53-58 % against 40 % and
+  32 %), but decode is only slightly faster than Qwen3.8 and less than half of Qwen3.6.
+
 ## Not yet measured
 
 - Builds and speed with the basic tool list.
