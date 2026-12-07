@@ -91,7 +91,7 @@ table.small { min-width: 720px }
   <div class="eyebrow">ai-setup · theprototype.app</div>
   <h1>Connect any AI to theprototype</h1>
   <p class="lede">Guides for running a model on your own computer or an agent that builds in your scene, plus a bench: the same small building job given to 17 model setups, with a picture of each result and speed numbers on a Mac and a GPU PC.</p>
-  <nav class="top"><a href="#start">Start here</a><a href="#pick">Which model</a><a href="#builds">The builds</a><a href="#speed">Speed</a><a href="https://github.com/theprototype-app/ai-setup">The repository</a></nav>
+  <nav class="top"><a href="#start">Start here</a><a href="#pick">Which model</a><a href="#builds">The builds</a><a href="#tools">Tool test</a><a href="#speed">Speed</a><a href="https://github.com/theprototype-app/ai-setup">The repository</a></nav>
 </header>
 
 <section id="start">
@@ -117,6 +117,7 @@ table.small { min-width: 720px }
     </tbody>
   </table></div>
   <p>Avoid for agent work (no usable build): MiniMax M2.1, Llama 3.3 70B, Llama 4 Scout, Mistral Medium 3.5, and Qwen3.8 with thinking on.</p>
+  <p>Qwen4 35B-A3B (6 Dec) is not a better pick yet: on the Mac it writes about 40% slower than Qwen3.6 and scores a little lower on the <a href="#tools">tool test</a>; on a 24 GB card it only fits with part of the model on the CPU. Its build was not run.</p>
 </section>
 
 <section id="builds">
@@ -142,6 +143,26 @@ table.small { min-width: 720px }
   <p>Scored 0 (no build at all): MiniMax M2.1, Llama 3.3 70B, Llama 4 Scout (wrote its tool calls as plain text), Mistral Medium 3.5, Qwen3.8 with thinking on (spent its whole output thinking). Full table: <a href="https://github.com/theprototype-app/ai-setup/blob/main/benchmarks/README.md">benchmarks</a>.</p>
 </section>
 
+<section id="tools">
+  <h2>Tool test</h2>
+  <p>84 short tasks, each aimed at one of the app's agent tools (add a box, move it, find a tool that is not listed, and so on), run against the real tools. A pass is the task done right within 8 turns. <b>Full</b> gives the model every tool; <b>basic</b> gives a short list and the model looks the rest up. Mac, MLX 4-bit, thinking off, app 1.92.1, 6 Dec 2026.</p>
+  <div class="tablebox"><table class="small">
+    <thead><tr><th>Model</th><th class="n">Full list</th><th class="n">Basic list</th><th class="n">Basic, after 1.94.0</th></tr></thead>
+    <tbody>
+      <tr><td>Qwen3.8 27B</td><td class="n">87%</td><td class="n">40%</td><td class="n">58%</td></tr>
+      <tr><td>Qwen3.6 35B-A3B</td><td class="n">82%</td><td class="n">32%</td><td class="n">45%</td></tr>
+      <tr><td>Qwen4 35B-A3B</td><td class="n">75%</td><td class="n">27%</td><td class="n">not run</td></tr>
+    </tbody>
+  </table></div>
+  <ul class="list">
+    <li><b>Use the full list</b> if the model's context allows it: it passes 75–87%, against 58% at best with the basic list.</li>
+    <li>1.94.0 fixed the basic list and how a model finds the tools it does not show. Basic rose by 13–18 points and ran into the turn limit half as often; full stayed the same. The "after" column is from a second run on 1.93.0 plus those fixes, 7 Dec.</li>
+    <li>The commonest failure with the full list is a wrong argument shape that the model then retries; with the basic list, running out of turns while looking for a tool.</li>
+    <li>On the RTX 4090, Qwen4 (Q4_K_M, 6 expert layers on the CPU) passed 46 of 60 runs (77%) on 20 of these tasks with the full list.</li>
+    <li>Runs: Qwen4 3 per task; Qwen3.8 and Qwen3.6 1 per task in the first three columns, the "after" column 3 (Qwen3.8) and 1 (Qwen3.6).</li>
+  </ul>
+</section>
+
 <section id="speed">
   <h2>Speed</h2>
   <p><b>Mac Studio, M5 Ultra, 256 GB</b> (MLX 4-bit; one server at a time). “Wait at 100k” is the time to the first token of a 100k-token prompt.</p>
@@ -154,16 +175,18 @@ table.small { min-width: 720px }
       <tr><td>Devstral Small 2 24B</td><td class="n">61 / 47 / 27</td><td class="n">96 s</td><td class="n">57 W</td><td class="n">0.85</td></tr>
       <tr><td>Qwen3.8 27B</td><td class="n">50 / 45 / 36</td><td class="n">96 s</td><td class="n">48 W</td><td class="n">0.82</td></tr>
       <tr><td>DeepSeek V4.1 Flash Q2</td><td class="n">56 / 55 / 54</td><td class="n">75 s</td><td class="n">79 W</td><td class="n">0.53</td></tr>
+      <tr><td>Qwen4 35B-A3B<span class="sub">6 Dec, separate run; 100k not run</span></td><td class="n">67 / 64 / –</td><td class="n">–</td><td class="n">–</td><td class="n">–</td></tr>
     </tbody>
   </table></div>
-  <p><b>Desktop PC, RTX 4090 24 GB</b> (llama.cpp CUDA, GGUF Q4_K_M, all layers on the GPU). “Wait at 64k” is the time to read a 64k-token prompt, about one agent request with the full tool list. Power is the graphics card alone.</p>
+  <p><b>Desktop PC, RTX 4090 24 GB</b> (llama.cpp CUDA, GGUF Q4_K_M, all layers on the GPU except where a row says otherwise). “Wait at 64k” is the time to read a 64k-token prompt, about one agent request with the full tool list. Power is the graphics card alone.</p>
   <div class="tablebox"><table class="small">
     <thead><tr><th>Model</th><th class="n">Output tok/s<span class="sub">1k / 32k / 64k</span></th><th class="n">Wait at 64k</th><th class="n">GPU power</th><th class="n">Tokens / joule</th><th class="n">Fits on the GPU up to</th></tr></thead>
     <tbody>
-      <tr><td>Qwen3.6 35B-A3B</td><td class="n">178 / 154 / 135</td><td class="n">8.6 s</td><td class="n">241 W</td><td class="n">0.71</td><td class="n">64k</td></tr>
+      <tr><td>Qwen3.6 35B-A3B</td><td class="n">178 / 154 / 135</td><td class="n">8.6 s</td><td class="n">241 W</td><td class="n">0.71</td><td class="n">64k<span class="sub">borderline</span></td></tr>
       <tr><td>Gemma 4 26B-A4B</td><td class="n">149 / 130 / 118</td><td class="n">9.1 s</td><td class="n">254 W</td><td class="n">0.58</td><td class="n">128k</td></tr>
       <tr><td>Devstral Small 2 24B</td><td class="n">53 / 40 / –</td><td class="n">10 s at 32k</td><td class="n">324 W</td><td class="n">0.16</td><td class="n">32k</td></tr>
       <tr><td>Qwen3.8 27B</td><td class="n">46 / 41 / 37</td><td class="n">26 s</td><td class="n">328 W</td><td class="n">0.14</td><td class="n">64k</td></tr>
+      <tr><td>Qwen4 35B-A3B<span class="sub">6 expert layers on the CPU; 35 GB file</span></td><td class="n">84 / 91 / –</td><td class="n">22 s at 32k</td><td class="n">–</td><td class="n">–</td><td class="n">128k</td></tr>
     </tbody>
   </table></div>
   <ul class="list">
