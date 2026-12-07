@@ -26,6 +26,13 @@ def clear(bridge):
     except ValueError: return
     if d.get('needsConfirm') and d.get('confirmId'):
         bridge.call('clear_scene', {'confirm': True, 'confirmId': d['confirmId'], 'wait': 30})
+    # the clear must have LANDED before the case's setup: a late Allow would wipe the setup objects
+    for _ in range(40):
+        try:
+            if not json.loads(bridge.call('list_scene', {})[0]).get('objects'): return
+        except ValueError: pass
+        time.sleep(1)
+    raise RuntimeError('world reset: the scene did not clear')
 
 
 def gate_closed():
@@ -170,6 +177,8 @@ def main(mm):
                         print('SESSION LOST: stop, rerun resumes'); b.close(); sys.exit(5)
                     try: res = run_case(b, model, profile, tools, system, case, cm)
                     except Exception as e: res = dict(verdict='fail', why='harness exception: %s' % str(e)[:150], flags=['harness'], turns=0, secs=0, model_secs=0, ptok=0, ctok=0, first_tool=None, tools=[], errors=[], final='')
+                    if 'model-error' in res['flags'] or 'harness' in res['flags']:   # server down / reset failed: not the model's miss, never recorded
+                        print('HARNESS OR MODEL SERVER ERROR: stop, rerun resumes: ' + (res['final'] or res['why'])[:120], flush=True); b.close(); sys.exit(5)
                     row = dict(model=model, profile=profile, case=case['id'], group=case['group'], target=case['tools'], run=run, ts=time.strftime('%F %T'), **res)
                     open(resf, 'a').write(json.dumps(row) + '\n')
                     print('%-7s %-5s %-16s r%d %-7s %5.0fs t%d %s %s' % (model, profile, case['id'], run, res['verdict'], res['secs'], res['turns'], ','.join(res['flags']), res['why'][:70]), flush=True)

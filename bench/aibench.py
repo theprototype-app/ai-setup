@@ -609,9 +609,12 @@ def step_toolmap(c, v, srv, profile):
                 dev_stop(dev)
                 raise RuntimeError('app dev server did not answer on port %d' % port)
     log('tool map %s: %d runs per task' % (profile, runs))
+    kw = {'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP} if WIN else {'start_new_session': True}
+    tm = subprocess.Popen(cmd, env=env, **kw)
     try:
-        rc = subprocess.run(cmd, env=env).returncode
+        rc = tm.wait()
     finally:
+        dev_stop(tm)   # on an interrupt: the whole group (slot runner, dev server, host page, runner, bridge)
         dev_stop(dev)
     want = ncases(t) * runs
     s = map_summary(os.path.join(out, 'results.jsonl'), profile, want)
