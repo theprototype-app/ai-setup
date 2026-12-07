@@ -14,7 +14,7 @@ Everything here is a template. Hosts, addresses, model ids and key files are pla
 | to run a model on your own computer | [local-models/](local-models/) (mac, windows, linux) |
 | an agent that builds in your scene | [agents/](agents/) (Claude Code, OpenCode, the agent repl) |
 | to use a model from another machine | [gateway/](gateway/) (Caddy plus a key helper), or its Cloudflare Tunnel option |
-| numbers across models | [benchmarks/](benchmarks/), or the [bench page with pictures](https://theprototype.app/ai-setup/) |
+| numbers across models | [benchmarks/](benchmarks/), or the [bench page with pictures](https://ai.theprototype.app/) |
 
 The simplest setup is one machine: the model and the browser on the same computer, over
 `http://localhost`. Only reach for the gateway when the model lives somewhere else.
