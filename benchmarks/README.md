@@ -8,8 +8,9 @@ The Mac bench has two passes:
 2. **Speed, memory and power:** each model server measured directly, without the app.
 
 **Read this first.** Every number here was taken with the agent's *full* tool list, which costs about
-64k prompt tokens on every request. A shorter tool list is on the roadmap. Expect local models to get
-faster, and probably better at the build, once it lands; these numbers are the baseline it will be compared against.
+64k prompt tokens on every request. A shorter "basic" list exists (fixed in 1.94.0), but in the
+[tool test](#tool-test) local models still do clearly better with the full list, so the build and speed
+numbers here remain the reference.
 
 ## Short answer: which model
 
@@ -24,6 +25,10 @@ For a 24 GB NVIDIA card, see [Windows / NVIDIA RTX 4090](#windows--nvidia-rtx-40
 
 Avoid for agent work (no usable build): MiniMax M2.1, Llama 3.3 70B, Llama 4 Scout, Mistral Medium 3.5,
 Qwen3.8 with thinking on.
+
+Qwen4 35B-A3B (6 Dec) is not a better pick yet: on the Mac it writes about 40% slower than Qwen3.6, it scores a
+little lower in the [tool test](#tool-test), and on a 24 GB card it fits only with part of the model on the CPU.
+Its build was not run.
 
 ## Pass 1: the build
 
@@ -71,6 +76,10 @@ with 3 tools, counting valid JSON that names the right tool.
 | Llama 3.3 70B | 24 / 18 / 12 | 322 s | 100 % (32k only) | 0 % | 82 W | 0.26 |
 | MiniMax M2.1 | 67 / 43 / 24 | 143 s | crashed at 100k | 95 % | swapping | 0.20 |
 
+Qwen4 35B-A3B (4-bit MLX, separate run on 6 Dec with a 300-token reply, thinking off): 67 / 65 / 64 tok/s at
+1k / 8k / 32k, first token after 5.7 s at 32k, 29.5 GB peak. Qwen3.6 35B-A3B in the same run: 113 / 105 / 106 tok/s.
+The 100k, recall, tool-call and power columns were not run for it.
+
 What it means:
 
 - **The tool list is the cost.** At 64k tokens, every fresh agent request waits about 30 s on the fast pair
@@ -82,6 +91,30 @@ What it means:
   times out of five at temperature 0.
 - **Memory.** The 15–20 GB models ran to about 250k tokens of prompt before the Mac swapped. MiniMax
   (123 GB) swapped from the start.
+
+## Tool test
+
+84 short tasks, each aimed at one of the app's agent tools (add a box, move it, find a tool that is not listed,
+and so on), run against the real tools. A pass is the task done right within 8 turns. **Full** gives the model
+every tool; **basic** gives a short list and the model looks the rest up. Mac, MLX 4-bit, thinking off, temperature
+0.6, app 1.92.1, 6 Dec 2026.
+
+| model | full list | basic list | basic, after 1.94.0 fixes |
+|---|---|---|---|
+| Qwen3.8 27B | 87 % | 40 % | 58 % |
+| Qwen3.6 35B-A3B | 82 % | 32 % | 45 % |
+| Qwen4 35B-A3B | 75 % | 27 % | not run |
+
+- **Use the full list** if the model's context allows it: 75–87 %, against 58 % at best with the basic list.
+- 1.94.0 fixed the basic list and how a model finds the tools it does not show. In a before/after run (1.93.0
+  against 1.93.0 plus those fixes, 7 Dec) basic rose from 40 to 58 % (Qwen3.8) and 31 to 45 % (Qwen3.6), and runs
+  that hit the turn limit fell by more than half; the full list stayed at about 84 %. In the "before" run the
+  basic list was a stand-in in the test harness; "after" is the real `--tools basic`.
+- The commonest failure with the full list is a wrong argument shape that the model then retries; with the basic
+  list, running out of turns while looking for a tool.
+- On the RTX 4090, Qwen4 (Q4_K_M, 6 expert layers on the CPU, llama.cpp `--jinja`) passed 46 of 60 runs (77 %) on
+  20 of these tasks with the full list, median 9 s per task, no loops.
+- Runs per task: Qwen4 3; Qwen3.8 and Qwen3.6 1 in the first two columns; the "after" column 3 (Qwen3.8) and 1 (Qwen3.6).
 
 ## Windows / NVIDIA RTX 4090 (24 GB)
 
@@ -173,7 +206,8 @@ operating system's file cache.
 
 ## Not yet measured
 
-- Builds and speed with the shorter tool list (after it ships).
-- Builds, tool calls, recall and time to first token on a Windows GPU.
+- Builds and speed with the basic tool list.
+- A build by Qwen4 35B-A3B.
+- Builds, recall and time to first token on a Windows GPU, and the tool test there for any model but Qwen4.
 - Linux GPU machines, and any card other than the RTX 4090.
 - More than one build run per model: a second run could move any score by a point.
