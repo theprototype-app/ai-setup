@@ -112,6 +112,14 @@ every tool; **basic** gives a short list and the model looks the rest up. Mac, M
   basic list was a stand-in in the test harness; "after" is the real `--tools basic`.
 - The commonest failure with the full list is a wrong argument shape that the model then retries; with the basic
   list, running out of turns while looking for a tool.
+- From 1.96 a call with wrongly shaped arguments is answered with the expected shape of the field and one
+  correct example call. In a before/after run with the basic list (7 Dec; Qwen3.8 two runs and Qwen3.6 one run of
+  the 84 tasks, plus 16 multi-step tasks; 300 runs on each side) wrong-shape failures went from 43 to 31 of about
+  1,540 tool calls, and of the runs that hit one, 4 of 20 finished before and 7 of 24 after. Runs done went from 99
+  to 108, which is within run-to-run noise. With the basic list a wrong shape is not the main cause of failure:
+  about 7 in 10 runs that did not finish had no refused call at all. The pass rates of this run are lower than the
+  table's and not comparable with it: the test scene was not reset between tasks in this run. Qwen4 was not
+  completed.
 - On the RTX 4090, Qwen4 (Q4_K_M, 6 expert layers on the CPU, llama.cpp `--jinja`) passed 46 of 60 runs (77 %) on
   20 of these tasks with the full list, median 9 s per task, no loops.
 - Runs per task: Qwen4 3; Qwen3.8 and Qwen3.6 1 in the first two columns; the "after" column 3 (Qwen3.8) and 1 (Qwen3.6).
