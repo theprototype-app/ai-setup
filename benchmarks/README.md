@@ -30,7 +30,7 @@ Qwen4 35B-A3B (6 Dec) is not a better pick yet: on the Mac it writes about 40% s
 little lower in the [tool test](#tool-test), and on a 24 GB card it fits only with part of the model on the CPU.
 Its build was not run.
 
-Inkling (975B) and Inkling 2 Small (594B) do not fit a 256 GB Mac in a usable way (7 Dec): see [too big to run](#too-big-to-run).
+Inkling (975B) does not fit a 256 GB Mac in a usable way, and Inkling 2 Small (594B) fits only as a very low-bit community quant (7 Dec): see [too big to run](#too-big-to-run).
 
 ## Pass 1: the build
 
@@ -221,7 +221,8 @@ Not downloaded, not run.
 
 **Inkling 2 Small** (594B MoE, Nov 2026), same check, official files only: the release is NVFP4 (394 GB) and MXFP8
 (623 GB), with no official MLX or GGUF build, so it does not fit 256 GB. Its KV cache is small too (about 1.2 GB at
-32k). Community GGUF quants from 128 GB (1-bit) to 226 GB (3-bit) would fit in memory; they were not tried.
+32k). Community GGUF quants fit in memory: unsloth's UD-IQ1_S (172 GB) and UD-IQ1_M (179 GB) also leave enough
+disk. A run with UD-IQ1_S through llama.cpp is planned; at about 1.5 bits per weight its results carry a quality caveat.
 
 ## Not yet measured
 
