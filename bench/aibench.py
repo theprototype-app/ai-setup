@@ -712,8 +712,9 @@ def cmd_table(c):
     rows = [r for r in (result(v) for v in variants(c)) if r]
     rows.sort(key=lambda r: (r.get('model', ''), r.get('bpw') or 0))
     txt = HEAD + '\n' + '\n'.join(md_row(r) for r in rows)
-    txt += '\n\n1k / 8k / 32k = output tok/s / prompt tok/s at that prompt length. Tool map = tasks passed, of %s.\n' % (
-        ', '.join(sorted({'%d runs' % ((r.get('toolmap') or {}).get('full') or {}).get('runs', 0) for r in rows})) or '-')
+    runs = sorted({(r.get('toolmap_settings') or {}).get('runs') for r in rows if r.get('toolmap')} - {None})
+    txt += '\n\n1k / 8k / 32k = output tok/s / prompt tok/s at that prompt length. Tool map = share of task runs passed (84 tasks x %s runs per list).\n' % (
+        ' or '.join(map(str, runs)) or '-')
     os.makedirs(c['out_dir'], exist_ok=True)
     open(os.path.join(c['out_dir'], 'TABLE.md'), 'w').write(txt)
     print(txt)
