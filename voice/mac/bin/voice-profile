@@ -1,0 +1,201 @@
+#!/usr/bin/python3 -I
+"""voice-profile <fast-ru|natural-ru|english|off|status|list> [--json] [--no-warm] [--measure]
+One command per named combination of the lab's voice services. Starts what the profile needs, loads its models, unloads the
+others, prints the exact ThePrototype settings values and writes them to $VOICE_HOME/run/voice-profile.json.
+Everything is on 127.0.0.1: stt 8606, tts 8607, piper 8608, chat (an OpenAI-style model server) 8610."""
+import json, os, subprocess, sys, time, urllib.request, urllib.error, uuid
+
+# VOICE_HOME = the folder this script lives in (bin/) belongs to: run/, voice-services/ (or server/), samples/
+HOME = os.path.abspath(os.path.expanduser(os.environ.get("VOICE_HOME") or os.path.join(os.path.dirname(os.path.realpath(__file__)), "..")))
+RUN = HOME + "/run"
+OUTJ = RUN + "/voice-profile.json"
+STT, TTS, CHAT = "http://127.0.0.1:8606/v1", "http://127.0.0.1:8607/v1", "http://127.0.0.1:8610/v1"
+CHAT_MODEL = "mlx-community/Qwen3.8-27B-4bit"
+# --measure needs one short spoken sample per language: $VOICE_HOME/samples/ru.wav and en.wav (16 kHz mono wav)
+SAMPLES = {"ru": (HOME + "/samples/ru.wav", "Готово, я добавил красный куб в центр сцены."),
+           "en": (HOME + "/samples/en.wav", "Done, I added a red cube to the center of the scene.")}
+
+PROFILES = {
+    "fast-ru": dict(title="Fast Russian: GigaAM v4 + Piper irina (instant, plainer voice)", stt="gigaam-v4",
+                    tts={"ru": ("piper-irina", "irina"), "en": ("piper-lessac", "lessac")}, tts_engine=None, stt_engine="gigaam-v4", language="ru"),
+    "natural-ru": dict(title="Natural Russian: GigaAM v4 + Qwen3-TTS (more natural, 5 GB while loaded)", stt="gigaam-v4",
+                       tts={"ru": ("qwen3-tts", "ryan"), "en": ("qwen3-tts", "ryan")}, tts_engine="qwen3-tts", stt_engine="gigaam-v4", language="ru"),
+    "english": dict(title="English: Whisper large-v3-turbo + Kokoro (Russian replies fall back to Piper irina)", stt="whisper-large-v3-turbo",
+                    tts={"ru": ("piper-irina", "irina"), "en": ("kokoro", "af_heart")}, tts_engine="kokoro", stt_engine="whisper-large-v3-turbo", language="en"),
+}
+
+
+def call(method, url, body=None, headers=None, timeout=60):
+    req = urllib.request.Request(url, data=body, method=method, headers=headers or {})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.status, r.read()
+
+
+def health(port):
+    try:
+        return json.loads(call("GET", "http://127.0.0.1:%d/health" % port, timeout=3)[1])
+    except Exception:
+        return None
+
+
+def chat_state():
+    try:
+        d = json.loads(call("GET", CHAT + "/models", timeout=3)[1])
+        ids = [m.get("id") for m in d.get("data", [])]
+        return True, (ids[0] if ids else CHAT_MODEL)
+    except Exception:
+        return False, CHAT_MODEL
+
+
+def sh(*a):
+    return subprocess.run(list(a), capture_output=True, text=True)
+
+
+def ensure_up():
+    if not all(health(p) for p in (8606, 8607, 8608)):
+        sh(HOME + "/bin/voice-start")
+    return {n: bool(health(p)) for n, p in (("stt", 8606), ("tts", 8607), ("piper", 8608))}
+
+
+def settings(name):
+    p = PROFILES[name]
+    up, cm = chat_state()
+    voices = {lg: {"model": m, "voice": v} for lg, (m, v) in p["tts"].items()}
+    return {
+        "voiceTyping": {"preset": "custom", "baseUrl": STT, "apiKey": "", "model": p["stt"], "language": ""},
+        "speakReplies": {"preset": "custom", "baseUrl": TTS, "apiKey": "", "model": voices[p["language"]]["model"], "voice": voices[p["language"]]["voice"],
+                         "perLanguage": voices, "responseFormat": "wav"},
+        "aiChat": {"baseUrl": CHAT, "apiKey": "", "model": cm, "up": up},
+    }
+
+
+def warm(name):
+    p = PROFILES[name]
+    out = {}
+    if os.path.exists(RUN + "/log-triage.hold"):
+        return {"skipped": "log-triage.hold exists (no inference now)"}
+    for lbl, url, keep, eng, body in (("stt", "http://127.0.0.1:8606", p["stt_engine"], p["stt"], None), ("tts", "http://127.0.0.1:8607", p["tts_engine"] or "", p["tts_engine"], None)):
+        try:
+            call("POST", url + "/admin/unload?keep=" + (keep or ""), b"")
+            if lbl == "stt":
+                t0 = time.time(); call("POST", url + "/admin/warm?model=" + p["stt"], b"", timeout=300); out[lbl] = round(time.time() - t0, 1)
+            elif eng:
+                t0 = time.time(); call("POST", url + "/admin/warm?model=" + eng, b"", timeout=300); out[lbl] = round(time.time() - t0, 1)
+        except Exception as e:
+            out[lbl] = "failed: " + type(e).__name__
+    return out
+
+
+def stt_once(model, path, lang):
+    b = uuid.uuid4().hex
+    data = open(path, "rb").read()
+    body = (("--%s\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n%s\r\n--%s\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\nContent-Type: audio/wav\r\n\r\n" % (b, model, b)).encode()
+            + data + ("\r\n--%s--\r\n" % b).encode())
+    t0 = time.perf_counter()
+    st, r = call("POST", STT + "/audio/transcriptions", body, {"Content-Type": "multipart/form-data; boundary=" + b}, 120)
+    return (time.perf_counter() - t0) * 1000, json.loads(r)["text"]
+
+
+def tts_first(model, voice, text):
+    """Milliseconds until the first audio byte of a streamed reply (pcm is streamed by every engine path)."""
+    import http.client
+    c = http.client.HTTPConnection("127.0.0.1", 8607, timeout=120)
+    t0 = time.perf_counter()
+    c.request("POST", "/v1/audio/speech", json.dumps({"model": model, "voice": voice, "input": text, "response_format": "pcm"}), {"Content-Type": "application/json"})
+    r = c.getresponse(); first = r.read(2048); t1 = time.perf_counter(); rest = r.read(); t2 = time.perf_counter(); c.close()
+    return (t1 - t0) * 1000, (t2 - t0) * 1000, (len(first) + len(rest)) / 2 / 24000
+
+
+def measure(name):
+    p = PROFILES[name]
+    lg = p["language"]
+    path, reply = SAMPLES[lg]
+    if not os.path.exists(path):
+        raise SystemExit("--measure needs a sample recording: " + path)
+    res = {"language": lg, "rounds": []}
+    for i in range(3):
+        sm, text = stt_once(p["stt"], path, lg)
+        m, v = p["tts"][lg]
+        tf, tt, secs = tts_first(m, v, reply)
+        res["rounds"].append({"stt_ms": round(sm), "tts_first_audio_ms": round(tf), "tts_total_ms": round(tt), "audio_s": round(secs, 2), "file_in_to_first_audio_ms": round(sm + tf)})
+    best = res["rounds"][1:]  # round 0 pays any cold start
+    res["median_file_in_to_first_audio_ms"] = sorted(r["file_in_to_first_audio_ms"] for r in best)[len(best) // 2]
+    res["transcript"] = text
+    return res
+
+
+def write_json(obj):
+    tmp = OUTJ + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(obj, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    os.replace(tmp, OUTJ)
+
+
+def text_report(obj):
+    L = ["profile: %s - %s" % (obj["profile"], obj.get("title", ""))]
+    if obj["profile"] == "off":
+        L.append("voice services stopped, models unloaded (they load again at the next login or with voice-start)")
+    else:
+        s = obj["settings"]
+        L += ["", "ThePrototype settings (Settings > AI window; every field is a typed value, no key needed):",
+              "  Voice typing    server: %s   model: %s" % (s["voiceTyping"]["baseUrl"], s["voiceTyping"]["model"]),
+              "  Speak replies   server: %s" % s["speakReplies"]["baseUrl"]]
+        for lg, v in s["speakReplies"]["perLanguage"].items():
+            L.append("                  %s: model %s, voice %s" % (lg, v["model"], v["voice"]))
+        L.append("  AI chat         server: %s   model: %s   (%s)" % (s["aiChat"]["baseUrl"], s["aiChat"]["model"], "answering" if s["aiChat"]["up"] else "not running now"))
+        L += ["", "services: " + ", ".join("%s %s" % (k, "up" if v else "DOWN") for k, v in obj["services"].items())]
+        if obj.get("warm"):
+            L.append("warm-up seconds: " + json.dumps(obj["warm"]))
+        if obj.get("measured"):
+            m = obj["measured"]
+            L.append("measured (file in -> first audio out, median of warm rounds): %d ms; rounds: %s" % (m["median_file_in_to_first_audio_ms"], json.dumps(m["rounds"])))
+    L.append("json: " + OUTJ)
+    return "\n".join(L)
+
+
+def main():
+    a = [x for x in sys.argv[1:] if not x.startswith("--")]
+    flags = {x for x in sys.argv[1:] if x.startswith("--")}
+    cmd = a[0] if a else "list"
+    if cmd == "list":
+        for k, v in PROFILES.items():
+            print("%-11s %s" % (k, v["title"]))
+        print("%-11s %s" % ("off", "stop the voice services and unload every voice model"))
+        print("%-11s %s" % ("status", "the profile last applied and what is loaded"))
+        return 0
+    if cmd == "status":
+        try:
+            cur = json.load(open(OUTJ))
+        except OSError:
+            cur = {"profile": None}
+        live = {"stt": health(8606), "tts": health(8607), "piper": health(8608)}
+        print("last applied: %s (%s)" % (cur.get("profile"), cur.get("applied_at", "-")))
+        for k, h in live.items():
+            print("  %-6s %s" % (k, ("up, in memory: " + (", ".join(h.get("loaded", [])) or "nothing")) if h else "down"))
+        return 0
+    if cmd == "off":
+        sh(HOME + "/bin/voice-stop")
+        obj = {"profile": "off", "title": "voices off", "applied_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "settings": None, "services": {"stt": False, "tts": False, "piper": False}}
+        write_json(obj)
+        print(json.dumps(obj, ensure_ascii=False, indent=2) if "--json" in flags else text_report(obj))
+        return 0
+    if cmd not in PROFILES:
+        print("usage: voice-profile <fast-ru|natural-ru|english|off|status|list> [--json] [--no-warm] [--measure]", file=sys.stderr)
+        return 2
+    svc = ensure_up()
+    if not all(svc.values()):
+        print("a voice service did not start: " + json.dumps(svc) + " (see $VOICE_HOME/logs/voice-*.log)", file=sys.stderr)
+        return 1
+    obj = {"profile": cmd, "title": PROFILES[cmd]["title"], "applied_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "services": svc,
+           "settings": settings(cmd), "language": PROFILES[cmd]["language"], "file": OUTJ}
+    if "--no-warm" not in flags:
+        obj["warm"] = warm(cmd)
+    if "--measure" in flags and not os.path.exists(RUN + "/log-triage.hold"):
+        obj["measured"] = measure(cmd)
+    write_json(obj)
+    print(json.dumps(obj, ensure_ascii=False, indent=2) if "--json" in flags else text_report(obj))
+    return 0
+
+
+sys.exit(main())
