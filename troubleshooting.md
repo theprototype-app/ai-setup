@@ -31,6 +31,36 @@ The in-app Custom provider shows the same "Could not reach" for a server that is
 refusal. If `curl https://your-server/v1/models` answers from the same machine, it is almost always CORS:
 open the browser console and look for a CORS line, then see the section above.
 
+## "Could not reach the speech server" for a server in your home network
+
+You see, in Settings ▸ AI ▸ Voice (voice typing or spoken replies): *Could not reach the speech server — a
+network, certificate or CORS problem*, while the same address opens fine as a page on that device.
+
+Why, in the order to check:
+
+1. **`http://` address.** The app is `https://theprototype.app`; the browser blocks an `http://192.0.2.25:…`
+   call from it (mixed content) before it is sent. Serve HTTPS with a certificate the device already trusts:
+   a real one for a name that points to the home address. See [voice/lan-server.md](voice/lan-server.md).
+2. **CORS.** The server must allow `https://theprototype.app` and answer the preflight, with
+   `Access-Control-Allow-Private-Network: true`. Check with the `curl -X OPTIONS` line in
+   [voice/lan-server.md](voice/lan-server.md#check-it).
+3. **Chrome's Local Network Access permission.** A page calling an address in your home network needs the
+   person's permission. Desktop Chrome asks ("wants to access other devices on your local network"):
+   press Allow. **Android Chrome may not ask at all**, and the site's own controls (the icon left of the
+   address) have no local network line. The request is then refused inside the browser and never reaches
+   the server (its log shows nothing). Allow it here instead:
+
+   Chrome ▸ ⋮ ▸ **Settings ▸ Site settings ▸ Local network** → keep "Sites can ask…", and make sure
+   `https://theprototype.app` is listed under **Allowed** (tap it and choose Allow if it is under Blocked).
+   Reload the app and press Test.
+
+   Seen with Chrome 158 on Android (December 2026). Local Network Access is new in Chrome: the setting's
+   name and place may change with Chrome updates, and the checks may get stricter. If voice stops after an
+   update, look for "Local network" (or "Local network access") in Site settings first.
+
+To tell 1–3 apart on the device: open `https://voice.lan.example.com:8606/v1/models` as a page. If it shows
+a JSON list, the name, the certificate and the network are fine, and it is 2 or 3.
+
 ## "fetch failed" or "unable to verify the first certificate" in an agent (Node)
 
 You see: `UNABLE_TO_VERIFY_LEAF_SIGNATURE`, `self-signed certificate in certificate chain`, or a bare
