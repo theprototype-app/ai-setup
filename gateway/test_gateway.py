@@ -15,6 +15,8 @@ class Upstream(BaseHTTPRequestHandler):
         body = json.dumps({'ok': True, 'saw_auth': 'Authorization' in self.headers}).encode()
         self.send_response(200)
         self.send_header('Content-Type', 'application/json')
+        self.send_header('Access-Control-Allow-Origin', 'http://upstream.example')
+        self.send_header('Access-Control-Allow-Credentials', 'true')
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -81,6 +83,40 @@ class GatewayTest(unittest.TestCase):
         body = r.read()
         c.close()
         return r.status, body
+
+    def raw(self, method, path, headers, body=None):
+        c = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+        c.request(method, path, body, headers)
+        r = c.getresponse()
+        r.read()
+        c.close()
+        return r
+
+    def test_browser_preflight_and_cors(self):
+        # the preflight needs no key and echoes the asked header names
+        r = self.raw('OPTIONS', '/v1/chat/completions', {'Origin': 'http://localhost:5173', 'Access-Control-Request-Method': 'POST',
+                                                         'Access-Control-Request-Headers': 'authorization,content-type',
+                                                         'Access-Control-Request-Private-Network': 'true'})
+        self.assertEqual(r.status, 204)
+        self.assertEqual(r.getheader('Access-Control-Allow-Origin'), '*')
+        self.assertEqual(r.getheader('Access-Control-Allow-Headers'), 'authorization,content-type')
+        self.assertEqual(r.getheader('Access-Control-Allow-Private-Network'), 'true')
+        self.assertIsNone(r.getheader('Access-Control-Allow-Credentials'))
+        # a header value that is not a list of names is not echoed
+        r = self.raw('OPTIONS', '/v1/models', {'Access-Control-Request-Headers': 'x\tinjected: 1'})
+        self.assertEqual(r.status, 204)
+        self.assertIsNone(r.getheader('Access-Control-Allow-Headers'))
+        # the preflight opens nothing: the real call still needs the key
+        self.assertEqual(self.tool('add', 'app').returncode, 0)
+        self.assertEqual(self.call()[0], 401)
+        r = self.raw('GET', '/v1/models', {})
+        self.assertEqual((r.status, r.getheader('Access-Control-Allow-Origin')), (401, '*'))
+        # a proxied answer carries exactly one Allow-Origin (ours) and none of the upstream's CORS headers
+        h = {'Authorization': 'Bearer ' + self.key('app'), 'Content-Type': 'application/json'}
+        r = self.raw('POST', '/v1/chat/completions', h, json.dumps({'model': 'm-up', 'messages': []}))
+        self.assertEqual(r.status, 200)
+        self.assertEqual(r.headers.get_all('Access-Control-Allow-Origin'), ['*'])
+        self.assertIsNone(r.getheader('Access-Control-Allow-Credentials'))
 
     def test_no_keys_file_is_503(self):
         self.assertEqual(self.call('x' * 43)[0], 503)

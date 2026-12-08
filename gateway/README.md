@@ -15,6 +15,9 @@ client --HTTPS--> Caddy :8443 --> local-ai-auth.py :8662 --> model server :8610
 
 - **CORS:** the preflight is answered by Caddy, echoing the requested headers (so `Authorization` is covered) and
   adding `Access-Control-Allow-Private-Network` (see [troubleshooting](../troubleshooting.md)).
+- **Same machine, no Caddy:** a page in a browser on the machine that runs the helper can call it directly at
+  `http://localhost:8662/v1`: the helper answers the preflight itself and sends the CORS header on every answer.
+  The key is needed all the same.
 - **Open model loading:** model servers such as mlx-lm load any model a client names. The allow-list refuses every
   id but yours.
 - **Key guessing:** 5 wrong keys in 5 minutes block that address for 15 minutes (429).

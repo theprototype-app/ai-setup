@@ -15,6 +15,9 @@ it: {"models": [{"id": "EXACT-MODEL-ID", "upstream": "127.0.0.1:8610"}]}. A call
 key holder cannot make a model server load another model; a key may be limited to some ids ("models" in the keys
 file). A listed model whose server is not running is a 503: this helper never starts or loads anything. Without a
 models file, ALLOW and UPSTREAM below are used. Allowed calls stream to the upstream unchanged.
+Browsers: OPTIONS (the preflight) is answered here without a key, and every answer carries
+Access-Control-Allow-Origin, so a page on the same machine can call this helper directly (http://localhost:8662/v1)
+with no Caddy in front. The key is still needed for every real call; no cookies are used or allowed.
 Logs: time, client IP, key NAME, status. Never a key, never content.
 
 Usage: python3 -I local-ai-auth.py [port]      (default 8662)
@@ -30,6 +33,7 @@ UPSTREAM = ('127.0.0.1', 8610)  # your model server (used when there is no model
 ALLOW = ['EXACT-MODEL-ID']  # the ids your model server serves (used when there is no models file)
 FAILS, WINDOW, BLOCK, MAX_BODY = 5, 300, 900, 8 << 20
 HOP = {'connection', 'keep-alive', 'transfer-encoding', 'content-length', 'proxy-connection', 'upgrade', 'te', 'trailer'}
+ASKED = set('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-, ')
 fails, blocked, cache = {}, {}, {}
 
 
@@ -82,8 +86,11 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def ip(self):
+        return self.headers.get('X-Client-IP') or self.client_address[0]
+
     def note(self, code):
-        print(f'{time.strftime("%F %T")} {self.headers.get("X-Client-IP", "?")} key={getattr(self, "who", "-")} {self.command} {self.path} {code}', flush=True)
+        print(f'{time.strftime("%F %T")} {self.ip()} key={getattr(self, "who", "-")} {self.command} {self.path} {code}', flush=True)
 
     def reply(self, code, obj):
         body = json.dumps(obj).encode()
@@ -99,7 +106,7 @@ class H(BaseHTTPRequestHandler):
         self.reply(code, {'error': {'message': 'local-ai: ' + msg, 'code': code}})
 
     def authed(self):
-        ip, now = self.headers.get('X-Client-IP', '?'), time.time()
+        ip, now = self.ip(), time.time()
         if blocked.get(ip, 0) > now:
             self.err(429, 'too many failed keys, try again later'); return False
         try:
@@ -134,6 +141,22 @@ class H(BaseHTTPRequestHandler):
             return {}
         return {m: u for m, u in all_.items() if self.only is None or m in self.only}
 
+    def do_OPTIONS(self):
+        # The preflight: no key (a browser never sends one here), nothing proxied. "Allow-Headers: *" does not cover
+        # Authorization, so the asked header names are echoed (names only: anything else is dropped).
+        asked = self.headers.get('Access-Control-Request-Headers', '')[:400]
+        self.send_response(204)
+        self.send_header('Access-Control-Allow-Origin', '*')
+        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+        if asked and set(asked) <= ASKED:
+            self.send_header('Access-Control-Allow-Headers', asked)
+        self.send_header('Access-Control-Allow-Private-Network', 'true')
+        self.send_header('Access-Control-Max-Age', '600')
+        self.send_header('Vary', 'Access-Control-Request-Headers')
+        self.send_header('Content-Length', '0')
+        self.end_headers()
+        self.note(204)
+
     def do_GET(self):
         if self.path != '/v1/models': return self.err(404, 'not found')
         if not self.authed(): return
@@ -162,7 +185,8 @@ class H(BaseHTTPRequestHandler):
             r = up.getresponse()
             self.send_response(r.status)
             for h, v in r.getheaders():
-                if h.lower() not in HOP: self.send_header(h, v)
+                if h.lower() not in HOP and not h.lower().startswith('access-control-'): self.send_header(h, v)
+            self.send_header('Access-Control-Allow-Origin', '*')  # ours only: never two, never the upstream's
             self.send_header('Connection', 'close')
             self.end_headers()
             while chunk := r.read1(65536):
