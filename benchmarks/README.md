@@ -124,6 +124,39 @@ every tool; **basic** gives a short list and the model looks the rest up. Mac, M
   20 of these tasks with the full list, median 9 s per task, no loops.
 - Runs per task: Qwen4 3; Qwen3.8 and Qwen3.6 1 in the first two columns; the "after" column 3 (Qwen3.8) and 1 (Qwen3.6).
 
+## Fewer bits: Ternary Bonsai 2.5 27B against its base
+
+Ternary Bonsai 2.5 27B (PrismML, 24 Nov 2026, Apache-2.0) is Qwen3.8 27B squeezed to ternary weights: the
+`mlx-2bit` build is one 8.1 GB `model.safetensors` (2-bit, group size 128; the vision tower stays fp16). It does not
+load with stock `mlx_lm.load`: it needs the loader shipped in the pack's own `runtime/`, with the versions it pins
+(mlx 0.32.0, mlx-lm 0.31.3, mlx-vlm 0.6.3). The Qwen3.8 rows were run in that same environment, same prompts,
+7-8 Dec 2026, Mac, thinking off.
+
+**Speed and memory.** Output tok/s at three prompt depths, prompt read speed at 8k, peak memory of the server.
+
+| model | 1k | 8k | 32k | prompt tok/s (8k) | peak memory |
+|---|---|---|---|---|---|
+| Ternary Bonsai 2.5 27B, 2-bit | 47.2 | 39.8 | 28.8 | 1322 | 8.5 GB |
+| Qwen3.8 27B, 4-bit | 46.2 | 45.4 | 39.7 | 1375 | 14.6 GB |
+| Qwen3.8 27B, 8-bit | 28.7 | 28.2 | 26.0 | 1307 | 27.2 GB |
+
+**Tool test** (same 84 tasks as above, 3 runs each = 252 runs per cell, app 1.92.1, temperature 0.6).
+
+| model | bits | memory | full list | basic list |
+|---|---|---|---|---|
+| Qwen3.8 27B | 8 | 27.2 GB | 78 % | 39 % |
+| Qwen3.8 27B | 4 | 14.6 GB | 84 % | 41 % |
+| Ternary Bonsai 2.5 27B | 2 (ternary) | 8.5 GB | 73 % | 30 % |
+
+- **Fewer bits did not mean a worse score down to 4-bit:** 4-bit scored a little above 8-bit (84 against 78 %),
+  a gap that is within what three runs of a noisy test can show.
+- **2-bit costs about 11 points** on the full list (73 against 84 %) and saves 6 GB of memory. It is still
+  usable where 4-bit does not fit; it is not a reason to leave 4-bit on a machine that has room.
+- With the basic list Bonsai misses the unlisted tools far more often (141 of 252 runs never reach a tool that is
+  not shown, against 47 for Qwen3.8 4-bit), so keep it on the full list.
+- Bonsai slows more with context (47 to 29 tok/s from 1k to 32k) than the 4-bit base (46 to 40).
+- The build pass (pass 1) was not run for these files.
+
 ## Windows / NVIDIA RTX 4090 (24 GB)
 
 Speed and memory only, run 3 Dec 2026. No scene was built on this machine, so the picks below take build
