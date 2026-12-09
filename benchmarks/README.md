@@ -30,6 +30,8 @@ Qwen4 35B-A3B (6 Dec) is not a better pick yet: on the Mac it writes about 40% s
 little lower in the [tool test](#tool-test), and on a 24 GB card it fits only with part of the model on the CPU.
 Its build was not run.
 
+Inkling (975B) does not fit a 256 GB Mac in a usable way, and Inkling 2 Small (594B) fits only as a very low-bit community quant (7 Dec): see [too big to run](#too-big-to-run).
+
 ## Pass 1: the build
 
 The task: on a 16 m plot, build grass, a low fence with a gate gap, a dog house with a roof, a bowl, a bone, a ball
@@ -276,8 +278,27 @@ What it means:
 - **Basic is the strong point.** All three beat Qwen3.8 and Qwen3.6 on the basic list (53-58 % against 40 % and
   32 %), but decode is only slightly faster than Qwen3.8 and less than half of Qwen3.6.
 
+## Too big to run
+
+**Inkling** (Thinking Machines, 975B total / 41B active, July 2026), checked 7 Dec 2026 for the 256 GB Mac.
+Not downloaded, not run.
+
+- The smallest published quant is 226 GB (a 1-bit GGUF); the community MLX quants start at 272 GB (half the
+  experts pruned), and the plain 2-bit MLX is 643 GB. The official release is BF16 (1.9 TB) and NVFP4 only.
+- Memory alone would just allow the 1-bit GGUF (the GPU may use about 258 GB of the 275 GB; the KV cache is
+  small, about 0.5 GB at 8k and 1.6 GB at 32k, because 55 of the 66 layers use a 512-token window).
+- It still fails a practical check: such a download leaves little disk for anything else, and a 1-bit
+  quant of this size is a poor basis for judging tool use.
+- **Inkling-Small** (276B / 12B) has been out since 27 Jul 2026 and fits: its 4-bit MLX is 153 GB. Measured: see the Inkling-Small section.
+
+**Inkling 2 Small** (594B MoE, Nov 2026), same check, official files only: the release is NVFP4 (394 GB) and MXFP8
+(623 GB), with no official MLX or GGUF build, so it does not fit 256 GB. Its KV cache is small too (about 1.2 GB at
+32k). Community GGUF quants fit in memory: unsloth's UD-IQ1_S (172 GB) and UD-IQ1_M (179 GB) also leave enough
+disk. A run with UD-IQ1_S through llama.cpp is planned; at about 1.5 bits per weight its results carry a quality caveat.
+
 ## Not yet measured
 
+- Inkling-Small (276B / 12B): speed and the tool test on the Mac.
 - Builds and speed with the basic tool list.
 - A build by Qwen4 35B-A3B.
 - Builds, recall and time to first token on a Windows GPU, and the tool test there for any model but Qwen4.
