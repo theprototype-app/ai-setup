@@ -116,6 +116,32 @@ every tool; **basic** gives a short list and the model looks the rest up. Mac, M
   20 of these tasks with the full list, median 9 s per task, no loops.
 - Runs per task: Qwen4 3; Qwen3.8 and Qwen3.6 1 in the first two columns; the "after" column 3 (Qwen3.8) and 1 (Qwen3.6).
 
+## Inkling-Small (276B, 12B active) on a 96+ GB Mac
+
+Inkling-Small (Thinking Machines, Apache-2.0) is a 276B mixture-of-experts model with 12B active weights. Stock
+`mlx_lm` cannot load it; the MLX repos ship their own `inkling_mlx/` loader (the 2-bit and 4-bit repos do, the mxfp4
+repo does not). The rows below used that loader, thinking off, 9 Dec 2026, Mac. The OpenAI-style server around it
+is a thin wrapper of our own (streaming and tools; tool calls are read from the model's own
+`<|content_invoke_tool_json|>` JSON). It has no prompt cache and keeps the whole KV history per request, which
+matters in the numbers below.
+
+| Build | On disk | Peak memory | Speed at 1k / 8k / 32k (tokens/s) | Prompt read (tokens/s) |
+|---|---|---|---|---|
+| 2-bit | 88 GB | 83 GB | 44.8 / 41.2 / 6.7 | 1223 / 1493 / 1022 |
+| 4-bit | 153 GB | 138 GB | 45.6 / 40.0 / 27.9 | 1607 / 1734 / 1035 |
+| mxfp4 | 140 GB | not measured | not measured | not measured |
+
+The "32k" rows are 531 / 4,032 / 16,032 real prompt tokens (the long-log filler tokenizes to about half the target),
+so they are not the same sizes as the other tables. The 2-bit 32k decode speed is low because the loader
+re-concatenates the KV cache on every token; the 4-bit run, same code, did not show it, so treat that one number as
+unreliable.
+
+Tool test (2-bit only): the basic list ran 96 valid rows (33 of the 84 tasks, 3 runs each): 36 pass, 6 partial,
+54 fail (38 % pass). The full list is not measured: one turn sends about 62,000 tokens of tool list, and without a
+prompt cache that took about 22 minutes per task (8 tasks in 3 hours: 6 pass, 1 partial, 1 fail), so the run was
+stopped. These numbers are not comparable with the 84 x 3 rows above. 4-bit and mxfp4 got speed rows only (mxfp4
+failed to start: no bundled loader in that repo). No build pass was run.
+
 ## Windows / NVIDIA RTX 4090 (24 GB)
 
 Speed and memory only, run 3 Dec 2026. No scene was built on this machine, so the picks below take build
