@@ -93,7 +93,7 @@ table.small { min-width: 720px }
   <div class="eyebrow">ai-setup · theprototype.app</div>
   <h1>Connect any AI to theprototype</h1>
   <p class="lede">Guides for running a model on your own computer or an agent that builds in your scene, plus a bench: the same small building job given to 17 model setups, with a picture of each result and speed numbers on a Mac and a GPU PC.</p>
-  <nav class="top"><a href="#start">Start here</a><a href="#pick">Which model</a><a href="#builds">The builds</a><a href="#tools">Tool test</a><a href="#speed">Speed</a><a href="https://github.com/theprototype-app/ai-setup">The repository</a></nav>
+  <nav class="top"><a href="#start">Start here</a><a href="#pick">Which model</a><a href="#builds">The builds</a><a href="#hosted">Cloud models</a><a href="#tools">Tool test</a><a href="#speed">Speed</a><a href="https://github.com/theprototype-app/ai-setup">The repository</a></nav>
 </header>
 
 <section id="start">
@@ -120,6 +120,22 @@ table.small { min-width: 720px }
   </table></div>
   <p>Avoid for agent work (no usable build): MiniMax M2.1, Llama 3.3 70B, Llama 4 Scout, Mistral Medium 3.5, and Qwen3.8 with thinking on.</p>
   <p>Qwen4 35B-A3B (6 Dec) is not a better pick yet: on the Mac it writes about 40% slower than Qwen3.6 and scores a little lower on the <a href="#tools">tool test</a>; on a 24 GB card it only fits with part of the model on the CPU. Its build was not run.</p>
+</section>
+
+<section id="hosted">
+  <h2>Cloud models</h2>
+  <p>Tested 8 Dec 2026 in the app: empty scene, "create a cube". Results change often; press Test in Settings ▸ AI before relying on one.</p>
+  <div class="tablebox"><table class="small">
+    <thead><tr><th>Provider</th><th>Model</th><th>Free?</th><th>Builds</th><th class="n">Time to the cube</th></tr></thead>
+    <tbody>
+      <tr><td>Gemini</td><td><b>gemini-3.5-flash-lite</b></td><td>yes</td><td>yes</td><td class="n">10–12 s</td></tr>
+      <tr><td>Gemini</td><td>gemini-flash-lite-latest, gemini-3-flash-preview, gemini-4-hydrogen</td><td>yes</td><td>yes</td><td class="n">9–12 s</td></tr>
+      <tr><td>Gemini</td><td>gemini-3.7-flash, gemini-flash-latest</td><td>yes</td><td>yes, slow</td><td class="n">43–79 s</td></tr>
+      <tr><td>Claude</td><td>Haiku 5.5, Sonnet 5.5 (API; app provider in 1.97)</td><td>no</td><td>yes</td><td class="n">1–2.5 s a step</td></tr>
+      <tr><td>Groq</td><td>qwen3.8-27b, gpt-oss-120b / 20b</td><td>yes</td><td>no: too large for the free tier</td><td class="n">–</td></tr>
+    </tbody>
+  </table></div>
+  <p>Pick: <b>gemini-3.5-flash-lite</b> for free; Claude Haiku when it is in the app. One request is about 80,000 tokens today (smaller after the 1.97 compact tool set). Retired, busy, no-quota and no-tool models: <a href="https://github.com/theprototype-app/ai-setup/tree/main/hosted">full table</a>.</p>
 </section>
 
 <section id="builds">
