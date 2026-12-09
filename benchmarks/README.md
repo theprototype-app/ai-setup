@@ -30,6 +30,8 @@ Qwen4 35B-A3B (6 Dec) is not a better pick yet: on the Mac it writes about 40% s
 little lower in the [tool test](#tool-test), and on a 24 GB card it fits only with part of the model on the CPU.
 Its build was not run.
 
+Inkling (975B) does not fit a 256 GB Mac in a usable way, and Inkling 2 Small (594B) runs on it only as a very low-bit community quant, measured 8 Dec with a quality caveat: see [Inkling 2 Small, very low-bit](#inkling-2-small-very-low-bit).
+
 ## Pass 1: the build
 
 The task: on a 16 m plot, build grass, a low fence with a gate gap, a dog house with a roof, a bowl, a bone, a ball
@@ -104,6 +106,7 @@ every tool; **basic** gives a short list and the model looks the rest up. Mac, M
 | Qwen3.8 27B | 87 % | 40 % | 58 % |
 | Qwen3.6 35B-A3B | 82 % | 32 % | 45 % |
 | Qwen4 35B-A3B | 75 % | 27 % | not run |
+| Inkling 2 Small UD-IQ1_S (very low-bit)* | 73 % | 54 % | not run |
 
 - **Use the full list** if the model's context allows it: 75–87 %, against 58 % at best with the basic list.
 - 1.94.0 fixed the basic list and how a model finds the tools it does not show. In a before/after run (1.93.0
@@ -112,9 +115,152 @@ every tool; **basic** gives a short list and the model looks the rest up. Mac, M
   basic list was a stand-in in the test harness; "after" is the real `--tools basic`.
 - The commonest failure with the full list is a wrong argument shape that the model then retries; with the basic
   list, running out of turns while looking for a tool.
+- From 1.96 a call with wrongly shaped arguments is answered with the expected shape of the field and one
+  correct example call. In a before/after run with the basic list (7 Dec; Qwen3.8 two runs and Qwen3.6 one run of
+  the 84 tasks, plus 16 multi-step tasks; 300 runs on each side) wrong-shape failures went from 43 to 31 of about
+  1,540 tool calls, and of the runs that hit one, 4 of 20 finished before and 7 of 24 after. Runs done went from 99
+  to 108, which is within run-to-run noise. With the basic list a wrong shape is not the main cause of failure:
+  about 7 in 10 runs that did not finish had no refused call at all. The pass rates of this run are lower than the
+  table's and not comparable with it: the test scene was not reset between tasks in this run. Qwen4 was not
+  completed.
 - On the RTX 4090, Qwen4 (Q4_K_M, 6 expert layers on the CPU, llama.cpp `--jinja`) passed 46 of 60 runs (77 %) on
   20 of these tasks with the full list, median 9 s per task, no loops.
 - Runs per task: Qwen4 3; Qwen3.8 and Qwen3.6 1 in the first two columns; the "after" column 3 (Qwen3.8) and 1 (Qwen3.6).
+
+## Fewer bits: Ternary Bonsai 2.5 27B against its base
+
+Ternary Bonsai 2.5 27B (PrismML, 24 Nov 2026, Apache-2.0) is Qwen3.8 27B squeezed to ternary weights: the
+`mlx-2bit` build is one 8.1 GB `model.safetensors` (2-bit, group size 128; the vision tower stays fp16). It does not
+load with stock `mlx_lm.load`: it needs the loader shipped in the pack's own `runtime/`, with the versions it pins
+(mlx 0.32.0, mlx-lm 0.31.3, mlx-vlm 0.6.3). The Qwen3.8 rows were run in that same environment, same prompts,
+7-8 Dec 2026, Mac, thinking off.
+
+**Speed and memory.** Output tok/s at three prompt depths, prompt read speed at 8k, peak memory of the server.
+
+| model | 1k | 8k | 32k | prompt tok/s (8k) | peak memory |
+|---|---|---|---|---|---|
+| Ternary Bonsai 2.5 27B, 2-bit | 47.2 | 39.8 | 28.8 | 1322 | 8.5 GB |
+| Qwen3.8 27B, 4-bit | 46.2 | 45.4 | 39.7 | 1375 | 14.6 GB |
+| Qwen3.8 27B, 8-bit | 28.7 | 28.2 | 26.0 | 1307 | 27.2 GB |
+
+**Tool test** (same 84 tasks as above, 3 runs each = 252 runs per cell, app 1.92.1, temperature 0.6).
+
+| model | bits | memory | full list | basic list |
+|---|---|---|---|---|
+| Qwen3.8 27B | 8 | 27.2 GB | 78 % | 39 % |
+| Qwen3.8 27B | 4 | 14.6 GB | 84 % | 41 % |
+| Ternary Bonsai 2.5 27B | 2 (ternary) | 8.5 GB | 73 % | 30 % |
+
+- **Fewer bits did not mean a worse score down to 4-bit:** 4-bit scored a little above 8-bit (84 against 78 %),
+  a gap that is within what three runs of a noisy test can show.
+- **2-bit costs about 11 points** on the full list (73 against 84 %) and saves 6 GB of memory. It is still
+  usable where 4-bit does not fit; it is not a reason to leave 4-bit on a machine that has room.
+- With the basic list Bonsai misses the unlisted tools far more often (141 of 252 runs never reach a tool that is
+  not shown, against 47 for Qwen3.8 4-bit), so keep it on the full list.
+- Bonsai slows more with context (47 to 29 tok/s from 1k to 32k) than the 4-bit base (46 to 40).
+- The build pass (pass 1) was not run for these files.
+
+## Inkling-Small (276B, 12B active) on a 96+ GB Mac
+
+Inkling-Small (Thinking Machines, Apache-2.0) is a 276B mixture-of-experts model with 12B active weights. Stock
+`mlx_lm` cannot load it; the MLX repos ship their own `inkling_mlx/` loader (the 2-bit and 4-bit repos do, the mxfp4
+repo does not). The rows below used that loader, thinking off, 9 Dec 2026, Mac. The OpenAI-style server around it
+is a thin wrapper of our own (streaming and tools; tool calls are read from the model's own
+`<|content_invoke_tool_json|>` JSON). It has no prompt cache and keeps the whole KV history per request, which
+matters in the numbers below.
+
+| Build | On disk | Peak memory | Speed at 1k / 8k / 32k (tokens/s) | Prompt read (tokens/s) |
+|---|---|---|---|---|
+| 2-bit | 88 GB | 83 GB | 44.8 / 41.2 / 6.7 | 1223 / 1493 / 1022 |
+| 4-bit | 153 GB | 138 GB | 45.6 / 40.0 / 27.9 | 1607 / 1734 / 1035 |
+| mxfp4 | 140 GB | not measured | not measured | not measured |
+
+The "32k" rows are 531 / 4,032 / 16,032 real prompt tokens (the long-log filler tokenizes to about half the target),
+so they are not the same sizes as the other tables. The 2-bit 32k decode speed is low because the loader
+re-concatenates the KV cache on every token; the 4-bit run, same code, did not show it, so treat that one number as
+unreliable.
+
+Tool test (2-bit only): the basic list ran 96 valid rows (33 of the 84 tasks, 3 runs each): 36 pass, 6 partial,
+54 fail (38 % pass). The full list is not measured: one turn sends about 62,000 tokens of tool list, and without a
+prompt cache that took about 22 minutes per task (8 tasks in 3 hours: 6 pass, 1 partial, 1 fail), so the run was
+stopped. These numbers are not comparable with the 84 x 3 rows above. 4-bit and mxfp4 got speed rows only (mxfp4
+failed to start: no bundled loader in that repo). No build pass was run.
+
+## Bits versus score: Inkling 2 Mini
+
+Inkling 2 Mini (Thinking Machines, Nov 2026, Apache-2.0, 26.4B parameters, 3.4B active, a "looped" mixture of
+experts) from the official `thinkingmachines/Inkling-2-Mini` weights. MLX (mlx-lm 0.32.2) cannot load the looped
+layout yet, so this ran on llama.cpp 1.1.0 (build 12774, Metal) with GGUF conversions from one publisher, so the
+three variants share a recipe. One server at a time, temperature 0, 300-token reply, reasoning effort set to
+"none" (the lowest setting: the model still writes a short reasoning trace, so thinking is not fully off).
+
+| variant | bits per weight (file size / 26.4B) | file | peak memory | output tok/s at 1k / 8k / 32k | wait at 32k | tool map full | tool map basic |
+|---|---|---|---|---|---|---|---|
+| Q4_K_M | 5.65 | 18.7 GB | 23.1 GB | 49.4 / 48.3 / 44.5 | 57 s | 85 % (214 of 252) | 55 % (139 of 252) |
+| Q6_K | 7.48 | 24.7 GB | 28.1 GB | 48.7 / 46.6 / 43.9 | 57 s | 87 % (218 of 252) | 58 % (147 of 252) |
+| Q8_0 | 8.43 | 27.8 GB | 31.0 GB | 47.3 / 46.0 / 43.2 | 64 s | 84 % (211 of 252) | 53 % (133 of 252) |
+
+The tool map is 84 cases, 3 runs each, against the full tool list ("full") and against the short starter list
+where the model must ask for the others first ("basic"); a case passes only when the right tool is called with
+valid arguments. Peak memory is the server's resident size during the speed run (32k prompt). Prompt reading runs
+at about 1000 / 780 / 560 tokens per second at 1k / 8k / 32k for Q4 and Q6, slightly slower for Q8.
+
+For comparison, from the earlier MLX runs on the same machine and the same tool map: Qwen3.8 27B scores 87 %
+full and 40 % basic at 41-47 tok/s; Qwen3.6 35B-A3B scores 82 % and 32 % at 105-113 tok/s. These are a
+different runtime (MLX), so compare the scores, not the speeds.
+
+What it means:
+
+- **More bits did not buy a better score.** The three variants sit within about 3 points of each other on both
+  maps, which is inside the run-to-run spread of a 252-case, 3-run map. Q4_K_M is the one to run.
+- **Speed barely moves with bits** (49 to 47 tok/s at 1k), and the cost is memory (23 to 31 GB) and a slightly longer wait at 32k for Q8.
+- **Basic is the strong point.** All three beat Qwen3.8 and Qwen3.6 on the basic list (53-58 % against 40 % and
+  32 %), but decode is only slightly faster than Qwen3.8 and less than half of Qwen3.6.
+
+## Too big to run
+
+**Inkling** (Thinking Machines, 975B total / 41B active, July 2026), checked 7 Dec 2026 for the 256 GB Mac.
+Not downloaded, not run.
+
+- The smallest published quant is 226 GB (a 1-bit GGUF); the community MLX quants start at 272 GB (half the
+  experts pruned), and the plain 2-bit MLX is 643 GB. The official release is BF16 (1.9 TB) and NVFP4 only.
+- Memory alone would just allow the 1-bit GGUF (the GPU may use about 258 GB of the 275 GB; the KV cache is
+  small, about 0.5 GB at 8k and 1.6 GB at 32k, because 55 of the 66 layers use a 512-token window).
+- It still fails a practical check: such a download leaves little disk for anything else, and a 1-bit
+  quant of this size is a poor basis for judging tool use.
+- **Inkling-Small** (276B / 12B) has been out since 27 Jul 2026 and fits: its 4-bit MLX is 153 GB. Measured: see the Inkling-Small section.
+
+**Inkling 2 Small** (594B MoE, Nov 2026), same check, official files only: the release is NVFP4 (394 GB) and MXFP8
+(623 GB), with no official MLX or GGUF build, so it does not fit 256 GB. The community very low-bit GGUF does; it
+is measured in the next section.
+
+## Inkling 2 Small, very low-bit
+
+*Very low-bit quant (unsloth UD-IQ1_S, 172 GB, about 2.3 bits per weight averaged over the file; nominally 1.x
+bpw for most weights), quality caveat: these numbers say what fits and how fast it runs, and they are a weak basis
+for judging the model itself.* Mac, llama.cpp b12774 (mainline, `--jinja`; it loads the file as published, no
+conversion), all layers on the GPU, temperature 0, 8 Dec 2026. Thinking was left at the model's default (on),
+unlike the MLX rows above, so the tool test is not like for like.
+
+| context | prompt tokens | wait for first token | output tok/s | prefill tok/s |
+|---|---|---|---|---|
+| 1k | 603 | 1.5 s | 39.6 | 417 |
+| 8k | 4,655 | 9.5 s | 38.4 | 489 |
+| 32k | 18,354 | 44 s | 36.7 | 414 |
+
+- **Memory:** peak resident 161 GiB with a 40k context, 165 GiB with a 131k context (the full tool list alone is
+  88k tokens, so it needs the larger context; at 40k every full-list request is refused).
+- **Tool test** (84 tasks, 1 run each, same harness and app tree as the table above): full list 61 pass, 9 fail,
+  14 partial = 73 %; basic list 45 pass, 28 fail, 11 partial = 54 % (pre-1.94.0 stand-in basic list, like the
+  other rows). The run took 109 min (full) and 54 min (basic). The commonest basic-list failure is looping or
+  running out of turns on `list_scene` and `what_can_you_do`.
+- **Disk:** 172 GB; with the Mac's 150 GB free rule it fits only when no other large model is on disk. The copy was
+  deleted after the run.
+- **Not run:** the dog park build (its script did not exist yet), recall, power, thinking off, runs 2 and 3.
+
+## Three big open models
+
+Nemotron 3.5 Super VL (Q8_0), GLM-5.3-Flash (UD-IQ4_XS) and MiMo-V2.6-Flash on the same Mac: see [big3-open-models-mac.md](big3-open-models-mac.md).
 
 ## Windows / NVIDIA RTX 4090 (24 GB)
 
@@ -206,7 +352,9 @@ operating system's file cache.
 
 ## Not yet measured
 
+- Inkling-Small (276B / 12B): the full tool list (too slow without a prompt cache), MXFP4, and the tool test at 4-bit.
 - Builds and speed with the basic tool list.
+- Inkling 2 Small: builds, recall, power, and two more tool-test runs; other quants (UD-IQ1_M, UD-IQ2_XXS).
 - A build by Qwen4 35B-A3B.
 - Builds, recall and time to first token on a Windows GPU, and the tool test there for any model but Qwen4.
 - Linux GPU machines, and any card other than the RTX 4090.
