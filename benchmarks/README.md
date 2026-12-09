@@ -30,7 +30,7 @@ Qwen4 35B-A3B (6 Dec) is not a better pick yet: on the Mac it writes about 40% s
 little lower in the [tool test](#tool-test), and on a 24 GB card it fits only with part of the model on the CPU.
 Its build was not run.
 
-Inkling (975B) does not fit a 256 GB Mac in a usable way, and Inkling 2 Small (594B) fits only as a very low-bit community quant (7 Dec): see [too big to run](#too-big-to-run).
+Inkling (975B) does not fit a 256 GB Mac in a usable way, and Inkling 2 Small (594B) runs on it only as a very low-bit community quant, measured 8 Dec with a quality caveat: see [Inkling 2 Small, very low-bit](#inkling-2-small-very-low-bit).
 
 ## Pass 1: the build
 
@@ -106,6 +106,7 @@ every tool; **basic** gives a short list and the model looks the rest up. Mac, M
 | Qwen3.8 27B | 87 % | 40 % | 58 % |
 | Qwen3.6 35B-A3B | 82 % | 32 % | 45 % |
 | Qwen4 35B-A3B | 75 % | 27 % | not run |
+| Inkling 2 Small UD-IQ1_S (very low-bit)* | 73 % | 54 % | not run |
 
 - **Use the full list** if the model's context allows it: 75–87 %, against 58 % at best with the basic list.
 - 1.94.0 fixed the basic list and how a model finds the tools it does not show. In a before/after run (1.93.0
@@ -292,14 +293,38 @@ Not downloaded, not run.
 - **Inkling-Small** (276B / 12B) has been out since 27 Jul 2026 and fits: its 4-bit MLX is 153 GB. Measured: see the Inkling-Small section.
 
 **Inkling 2 Small** (594B MoE, Nov 2026), same check, official files only: the release is NVFP4 (394 GB) and MXFP8
-(623 GB), with no official MLX or GGUF build, so it does not fit 256 GB. Its KV cache is small too (about 1.2 GB at
-32k). Community GGUF quants fit in memory: unsloth's UD-IQ1_S (172 GB) and UD-IQ1_M (179 GB) also leave enough
-disk. A run with UD-IQ1_S through llama.cpp is planned; at about 1.5 bits per weight its results carry a quality caveat.
+(623 GB), with no official MLX or GGUF build, so it does not fit 256 GB. The community very low-bit GGUF does; it
+is measured in the next section.
+
+## Inkling 2 Small, very low-bit
+
+*Very low-bit quant (unsloth UD-IQ1_S, 172 GB, about 2.3 bits per weight averaged over the file; nominally 1.x
+bpw for most weights), quality caveat: these numbers say what fits and how fast it runs, and they are a weak basis
+for judging the model itself.* Mac, llama.cpp b12774 (mainline, `--jinja`; it loads the file as published, no
+conversion), all layers on the GPU, temperature 0, 8 Dec 2026. Thinking was left at the model's default (on),
+unlike the MLX rows above, so the tool test is not like for like.
+
+| context | prompt tokens | wait for first token | output tok/s | prefill tok/s |
+|---|---|---|---|---|
+| 1k | 603 | 1.5 s | 39.6 | 417 |
+| 8k | 4,655 | 9.5 s | 38.4 | 489 |
+| 32k | 18,354 | 44 s | 36.7 | 414 |
+
+- **Memory:** peak resident 161 GiB with a 40k context, 165 GiB with a 131k context (the full tool list alone is
+  88k tokens, so it needs the larger context; at 40k every full-list request is refused).
+- **Tool test** (84 tasks, 1 run each, same harness and app tree as the table above): full list 61 pass, 9 fail,
+  14 partial = 73 %; basic list 45 pass, 28 fail, 11 partial = 54 % (pre-1.94.0 stand-in basic list, like the
+  other rows). The run took 109 min (full) and 54 min (basic). The commonest basic-list failure is looping or
+  running out of turns on `list_scene` and `what_can_you_do`.
+- **Disk:** 172 GB; with the Mac's 150 GB free rule it fits only when no other large model is on disk. The copy was
+  deleted after the run.
+- **Not run:** the dog park build (its script did not exist yet), recall, power, thinking off, runs 2 and 3.
 
 ## Not yet measured
 
 - Inkling-Small (276B / 12B): speed and the tool test on the Mac.
 - Builds and speed with the basic tool list.
+- Inkling 2 Small: builds, recall, power, and two more tool-test runs; other quants (UD-IQ1_M, UD-IQ2_XXS).
 - A build by Qwen4 35B-A3B.
 - Builds, recall and time to first token on a Windows GPU, and the tool test there for any model but Qwen4.
 - Linux GPU machines, and any card other than the RTX 4090.
