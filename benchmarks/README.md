@@ -186,6 +186,82 @@ prompt cache that took about 22 minutes per task (8 tasks in 3 hours: 6 pass, 1 
 stopped. These numbers are not comparable with the 84 x 3 rows above. 4-bit and mxfp4 got speed rows only (mxfp4
 failed to start: no bundled loader in that repo). No build pass was run.
 
+## Bits versus score: Inkling 2 Mini
+
+Inkling 2 Mini (Thinking Machines, Nov 2026, Apache-2.0, 26.4B parameters, 3.4B active, a "looped" mixture of
+experts) from the official `thinkingmachines/Inkling-2-Mini` weights. MLX (mlx-lm 0.32.2) cannot load the looped
+layout yet, so this ran on llama.cpp 1.1.0 (build 12774, Metal) with GGUF conversions from one publisher, so the
+three variants share a recipe. One server at a time, temperature 0, 300-token reply, reasoning effort set to
+"none" (the lowest setting: the model still writes a short reasoning trace, so thinking is not fully off).
+
+| variant | bits per weight (file size / 26.4B) | file | peak memory | output tok/s at 1k / 8k / 32k | wait at 32k | tool map full | tool map basic |
+|---|---|---|---|---|---|---|---|
+| Q4_K_M | 5.65 | 18.7 GB | 23.1 GB | 49.4 / 48.3 / 44.5 | 57 s | 85 % (214 of 252) | 55 % (139 of 252) |
+| Q6_K | 7.48 | 24.7 GB | 28.1 GB | 48.7 / 46.6 / 43.9 | 57 s | 87 % (218 of 252) | 58 % (147 of 252) |
+| Q8_0 | 8.43 | 27.8 GB | 31.0 GB | 47.3 / 46.0 / 43.2 | 64 s | 84 % (211 of 252) | 53 % (133 of 252) |
+
+The tool map is 84 cases, 3 runs each, against the full tool list ("full") and against the short starter list
+where the model must ask for the others first ("basic"); a case passes only when the right tool is called with
+valid arguments. Peak memory is the server's resident size during the speed run (32k prompt). Prompt reading runs
+at about 1000 / 780 / 560 tokens per second at 1k / 8k / 32k for Q4 and Q6, slightly slower for Q8.
+
+For comparison, from the earlier MLX runs on the same machine and the same tool map: Qwen3.8 27B scores 87 %
+full and 40 % basic at 41-47 tok/s; Qwen3.6 35B-A3B scores 82 % and 32 % at 105-113 tok/s. These are a
+different runtime (MLX), so compare the scores, not the speeds.
+
+What it means:
+
+- **More bits did not buy a better score.** The three variants sit within about 3 points of each other on both
+  maps, which is inside the run-to-run spread of a 252-case, 3-run map. Q4_K_M is the one to run.
+- **Speed barely moves with bits** (49 to 47 tok/s at 1k), and the cost is memory (23 to 31 GB) and a slightly longer wait at 32k for Q8.
+- **Basic is the strong point.** All three beat Qwen3.8 and Qwen3.6 on the basic list (53-58 % against 40 % and
+  32 %), but decode is only slightly faster than Qwen3.8 and less than half of Qwen3.6.
+
+## Too big to run
+
+**Inkling** (Thinking Machines, 975B total / 41B active, July 2026), checked 7 Dec 2026 for the 256 GB Mac.
+Not downloaded, not run.
+
+- The smallest published quant is 226 GB (a 1-bit GGUF); the community MLX quants start at 272 GB (half the
+  experts pruned), and the plain 2-bit MLX is 643 GB. The official release is BF16 (1.9 TB) and NVFP4 only.
+- Memory alone would just allow the 1-bit GGUF (the GPU may use about 258 GB of the 275 GB; the KV cache is
+  small, about 0.5 GB at 8k and 1.6 GB at 32k, because 55 of the 66 layers use a 512-token window).
+- It still fails a practical check: such a download leaves little disk for anything else, and a 1-bit
+  quant of this size is a poor basis for judging tool use.
+- **Inkling-Small** (276B / 12B) has been out since 27 Jul 2026 and fits: its 4-bit MLX is 153 GB. Measured: see the Inkling-Small section.
+
+**Inkling 2 Small** (594B MoE, Nov 2026), same check, official files only: the release is NVFP4 (394 GB) and MXFP8
+(623 GB), with no official MLX or GGUF build, so it does not fit 256 GB. The community very low-bit GGUF does; it
+is measured in the next section.
+
+## Inkling 2 Small, very low-bit
+
+*Very low-bit quant (unsloth UD-IQ1_S, 172 GB, about 2.3 bits per weight averaged over the file; nominally 1.x
+bpw for most weights), quality caveat: these numbers say what fits and how fast it runs, and they are a weak basis
+for judging the model itself.* Mac, llama.cpp b12774 (mainline, `--jinja`; it loads the file as published, no
+conversion), all layers on the GPU, temperature 0, 8 Dec 2026. Thinking was left at the model's default (on),
+unlike the MLX rows above, so the tool test is not like for like.
+
+| context | prompt tokens | wait for first token | output tok/s | prefill tok/s |
+|---|---|---|---|---|
+| 1k | 603 | 1.5 s | 39.6 | 417 |
+| 8k | 4,655 | 9.5 s | 38.4 | 489 |
+| 32k | 18,354 | 44 s | 36.7 | 414 |
+
+- **Memory:** peak resident 161 GiB with a 40k context, 165 GiB with a 131k context (the full tool list alone is
+  88k tokens, so it needs the larger context; at 40k every full-list request is refused).
+- **Tool test** (84 tasks, 1 run each, same harness and app tree as the table above): full list 61 pass, 9 fail,
+  14 partial = 73 %; basic list 45 pass, 28 fail, 11 partial = 54 % (pre-1.94.0 stand-in basic list, like the
+  other rows). The run took 109 min (full) and 54 min (basic). The commonest basic-list failure is looping or
+  running out of turns on `list_scene` and `what_can_you_do`.
+- **Disk:** 172 GB; with the Mac's 150 GB free rule it fits only when no other large model is on disk. The copy was
+  deleted after the run.
+- **Not run:** the dog park build (its script did not exist yet), recall, power, thinking off, runs 2 and 3.
+
+## Three big open models
+
+Nemotron 3.5 Super VL (Q8_0), GLM-5.3-Flash (UD-IQ4_XS) and MiMo-V2.6-Flash on the same Mac: see [big3-open-models-mac.md](big3-open-models-mac.md).
+
 ## Windows / NVIDIA RTX 4090 (24 GB)
 
 Speed and memory only, run 3 Dec 2026. No scene was built on this machine, so the picks below take build
@@ -274,81 +350,9 @@ operating system's file cache.
   (every 500 ms during speed runs, once after each server load). It counts the whole card, including the
   roughly 0.4–1 GiB the desktop already used.
 
-## Bits versus score: Inkling 2 Mini
-
-Inkling 2 Mini (Thinking Machines, Nov 2026, Apache-2.0, 26.4B parameters, 3.4B active, a "looped" mixture of
-experts) from the official `thinkingmachines/Inkling-2-Mini` weights. MLX (mlx-lm 0.32.2) cannot load the looped
-layout yet, so this ran on llama.cpp 1.1.0 (build 12774, Metal) with GGUF conversions from one publisher, so the
-three variants share a recipe. One server at a time, temperature 0, 300-token reply, reasoning effort set to
-"none" (the lowest setting: the model still writes a short reasoning trace, so thinking is not fully off).
-
-| variant | bits per weight (file size / 26.4B) | file | peak memory | output tok/s at 1k / 8k / 32k | wait at 32k | tool map full | tool map basic |
-|---|---|---|---|---|---|---|---|
-| Q4_K_M | 5.65 | 18.7 GB | 23.1 GB | 49.4 / 48.3 / 44.5 | 57 s | 85 % (214 of 252) | 55 % (139 of 252) |
-| Q6_K | 7.48 | 24.7 GB | 28.1 GB | 48.7 / 46.6 / 43.9 | 57 s | 87 % (218 of 252) | 58 % (147 of 252) |
-| Q8_0 | 8.43 | 27.8 GB | 31.0 GB | 47.3 / 46.0 / 43.2 | 64 s | 84 % (211 of 252) | 53 % (133 of 252) |
-
-The tool map is 84 cases, 3 runs each, against the full tool list ("full") and against the short starter list
-where the model must ask for the others first ("basic"); a case passes only when the right tool is called with
-valid arguments. Peak memory is the server's resident size during the speed run (32k prompt). Prompt reading runs
-at about 1000 / 780 / 560 tokens per second at 1k / 8k / 32k for Q4 and Q6, slightly slower for Q8.
-
-For comparison, from the earlier MLX runs on the same machine and the same tool map: Qwen3.8 27B scores 87 %
-full and 40 % basic at 41-47 tok/s; Qwen3.6 35B-A3B scores 82 % and 32 % at 105-113 tok/s. These are a
-different runtime (MLX), so compare the scores, not the speeds.
-
-What it means:
-
-- **More bits did not buy a better score.** The three variants sit within about 3 points of each other on both
-  maps, which is inside the run-to-run spread of a 252-case, 3-run map. Q4_K_M is the one to run.
-- **Speed barely moves with bits** (49 to 47 tok/s at 1k), and the cost is memory (23 to 31 GB) and a slightly longer wait at 32k for Q8.
-- **Basic is the strong point.** All three beat Qwen3.8 and Qwen3.6 on the basic list (53-58 % against 40 % and
-  32 %), but decode is only slightly faster than Qwen3.8 and less than half of Qwen3.6.
-
-## Too big to run
-
-**Inkling** (Thinking Machines, 975B total / 41B active, July 2026), checked 7 Dec 2026 for the 256 GB Mac.
-Not downloaded, not run.
-
-- The smallest published quant is 226 GB (a 1-bit GGUF); the community MLX quants start at 272 GB (half the
-  experts pruned), and the plain 2-bit MLX is 643 GB. The official release is BF16 (1.9 TB) and NVFP4 only.
-- Memory alone would just allow the 1-bit GGUF (the GPU may use about 258 GB of the 275 GB; the KV cache is
-  small, about 0.5 GB at 8k and 1.6 GB at 32k, because 55 of the 66 layers use a 512-token window).
-- It still fails a practical check: such a download leaves little disk for anything else, and a 1-bit
-  quant of this size is a poor basis for judging tool use.
-- **Inkling-Small** (276B / 12B) has been out since 27 Jul 2026 and fits: its 4-bit MLX is 153 GB. Measured: see the Inkling-Small section.
-
-**Inkling 2 Small** (594B MoE, Nov 2026), same check, official files only: the release is NVFP4 (394 GB) and MXFP8
-(623 GB), with no official MLX or GGUF build, so it does not fit 256 GB. The community very low-bit GGUF does; it
-is measured in the next section.
-
-## Inkling 2 Small, very low-bit
-
-*Very low-bit quant (unsloth UD-IQ1_S, 172 GB, about 2.3 bits per weight averaged over the file; nominally 1.x
-bpw for most weights), quality caveat: these numbers say what fits and how fast it runs, and they are a weak basis
-for judging the model itself.* Mac, llama.cpp b12774 (mainline, `--jinja`; it loads the file as published, no
-conversion), all layers on the GPU, temperature 0, 8 Dec 2026. Thinking was left at the model's default (on),
-unlike the MLX rows above, so the tool test is not like for like.
-
-| context | prompt tokens | wait for first token | output tok/s | prefill tok/s |
-|---|---|---|---|---|
-| 1k | 603 | 1.5 s | 39.6 | 417 |
-| 8k | 4,655 | 9.5 s | 38.4 | 489 |
-| 32k | 18,354 | 44 s | 36.7 | 414 |
-
-- **Memory:** peak resident 161 GiB with a 40k context, 165 GiB with a 131k context (the full tool list alone is
-  88k tokens, so it needs the larger context; at 40k every full-list request is refused).
-- **Tool test** (84 tasks, 1 run each, same harness and app tree as the table above): full list 61 pass, 9 fail,
-  14 partial = 73 %; basic list 45 pass, 28 fail, 11 partial = 54 % (pre-1.94.0 stand-in basic list, like the
-  other rows). The run took 109 min (full) and 54 min (basic). The commonest basic-list failure is looping or
-  running out of turns on `list_scene` and `what_can_you_do`.
-- **Disk:** 172 GB; with the Mac's 150 GB free rule it fits only when no other large model is on disk. The copy was
-  deleted after the run.
-- **Not run:** the dog park build (its script did not exist yet), recall, power, thinking off, runs 2 and 3.
-
 ## Not yet measured
 
-- Inkling-Small (276B / 12B): speed and the tool test on the Mac.
+- Inkling-Small (276B / 12B): the full tool list (too slow without a prompt cache), MXFP4, and the tool test at 4-bit.
 - Builds and speed with the basic tool list.
 - Inkling 2 Small: builds, recall, power, and two more tool-test runs; other quants (UD-IQ1_M, UD-IQ2_XXS).
 - A build by Qwen4 35B-A3B.
