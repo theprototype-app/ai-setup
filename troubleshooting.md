@@ -31,6 +31,36 @@ The in-app Custom provider shows the same "Could not reach" for a server that is
 refusal. If `curl https://your-server/v1/models` answers from the same machine, it is almost always CORS:
 open the browser console and look for a CORS line, then see the section above.
 
+## "Could not reach the speech server" for a server in your home network
+
+You see, in Settings ▸ AI ▸ Voice (voice typing or spoken replies): *Could not reach the speech server — a
+network, certificate or CORS problem*, while the same address opens fine as a page on that device.
+
+Why, in the order to check:
+
+1. **`http://` address.** The app is `https://theprototype.app`; the browser blocks an `http://192.0.2.25:…`
+   call from it (mixed content) before it is sent. Serve HTTPS with a certificate the device already trusts:
+   a real one for a name that points to the home address. See [voice/lan-server.md](voice/lan-server.md).
+2. **CORS.** The server must allow `https://theprototype.app` and answer the preflight, with
+   `Access-Control-Allow-Private-Network: true`. Check with the `curl -X OPTIONS` line in
+   [voice/lan-server.md](voice/lan-server.md#check-it).
+3. **Chrome's Local Network Access permission.** A page calling an address in your home network needs the
+   person's permission. Desktop Chrome asks ("wants to access other devices on your local network"):
+   press Allow. **Android Chrome may not ask at all**, and the site's own controls (the icon left of the
+   address) have no local network line. The request is then refused inside the browser and never reaches
+   the server (its log shows nothing). Allow it here instead:
+
+   Chrome ▸ ⋮ ▸ **Settings ▸ Site settings ▸ Local network** → keep "Sites can ask…", and make sure
+   `https://theprototype.app` is listed under **Allowed** (tap it and choose Allow if it is under Blocked).
+   Reload the app and press Test.
+
+   Seen with Chrome 158 on Android (December 2026). Local Network Access is new in Chrome: the setting's
+   name and place may change with Chrome updates, and the checks may get stricter. If voice stops after an
+   update, look for "Local network" (or "Local network access") in Site settings first.
+
+To tell 1–3 apart on the device: open `https://voice.lan.example.com:8606/v1/models` as a page. If it shows
+a JSON list, the name, the certificate and the network are fine, and it is 2 or 3.
+
 ## "fetch failed" or "unable to verify the first certificate" in an agent (Node)
 
 You see: `UNABLE_TO_VERIFY_LEAF_SIGNATURE`, `self-signed certificate in certificate chain`, or a bare
@@ -123,3 +153,29 @@ and forgets what it built. Set the real window, see [OpenCode](agents/opencode.m
 
 `@theprototype/agent` uses a headless Chromium, about 100 MB, downloaded once, unless Chrome, Edge or
 Chromium is installed. Node 20 or newer is required.
+
+## Voice: the mic or the spoken reply says "Could not reach"
+
+Same as above, with the voice services: check them first, then CORS.
+
+```
+curl -s http://127.0.0.1:8606/health     # speech to text; {"ok":true,...}
+curl -s http://127.0.0.1:8607/health     # text to speech; "piper_up":true when Piper answers too
+```
+
+If either does not answer, `voice-start` (or `systemctl --user start ...` on Linux) and read the log in
+`$VOICE_HOME/logs/`. If they answer, the browser is refusing: the services reply to the preflight for a
+public page calling a local address (`Access-Control-Allow-Private-Network`); if you limited
+`VOICE_ALLOW_ORIGINS`, the page's origin has to be in that list. See [voice/](voice/).
+
+## Voice: the first answer is slow, later ones are fast
+
+A model is loaded the first time it is used (1 to 5 seconds, Qwen3-TTS more) and dropped when it has been
+idle, to give the memory back. Load the ones you use ahead of time with `voice-profile <name>`; it loads
+its models and unloads the rest. Raise `VOICE_IDLE_*_S` in the agent's plist to keep a model longer.
+
+## Voice: a service on a Mac answers three times slower than the same command in a terminal
+
+A LaunchAgent with `ProcessType` `Background` is run on the slow cores. For a service that answers
+requests, use `Interactive` (or leave the key out). Piper went from about 150 ms to about 45 ms for one
+sentence after this change; the install script in [voice/mac](voice/mac/) already writes `Interactive`.

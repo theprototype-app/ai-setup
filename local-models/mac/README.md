@@ -26,3 +26,5 @@ ollama pull EXAMPLE-MODEL
 
 Base URL: `http://localhost:11434/v1`. Model id: the tag as `ollama list` prints it.
 `sample-config.env` has the same settings as environment variables.
+
+Speech models for voice typing and spoken replies are a separate set of services: see [voice/](../../voice/).

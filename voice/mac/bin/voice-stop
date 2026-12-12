@@ -1,0 +1,4 @@
+#!/bin/zsh
+# Unload the three voice services for this login session (they come back at the next login; `launchctl disable` keeps them off).
+for n in stt tts piper; do launchctl bootout gui/$(id -u)/ai.voice.$n 2>&1 | grep -v -i "no such process\|Could not find\|Input/output error"; done
+print "voice services stopped"

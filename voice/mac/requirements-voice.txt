@@ -1,0 +1,16 @@
+# The versions the voice services were built and tested with (Python 3.12, Apple silicon).
+# Newer versions often work; if one does not, come back to these.
+mlx==0.32.5
+mlx-audio==0.6.9
+mlx-whisper==0.4.3
+gigaam==1.0.0
+torch==2.15.0
+torchaudio==2.11.1
+transformers==5.26.0
+misaki[en]==0.9.4
+spacy==3.8.18
+fastapi==0.165.2
+uvicorn==0.55.0
+python-multipart==0.0.34
+soundfile==0.14.0
+numpy==2.5.5
