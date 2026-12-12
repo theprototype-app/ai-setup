@@ -12,6 +12,9 @@ The Mac bench has two passes:
 [tool test](#tool-test) local models still do clearly better with the full list, so the build and speed
 numbers here remain the reference.
 
+To measure a model on your own machine (speed, memory and the tool test, for as many bit variants as you
+like), use [../bench/](../bench/).
+
 ## Short answer: which model
 
 | your machine | pick | why |

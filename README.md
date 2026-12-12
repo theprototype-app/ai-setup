@@ -17,6 +17,7 @@ Everything here is a template. Hosts, addresses, model ids and key files are pla
 | a cloud model for the assistant (Gemini, Groq, Claude): what works, how fast | [hosted/](hosted/) (tested 8 Dec 2026) |
 | to use a model from another machine | [gateway/](gateway/) (Caddy plus a key helper), or its Cloudflare Tunnel option |
 | numbers across models | [benchmarks/](benchmarks/), or the [bench page with pictures](https://ai.theprototype.app/) |
+| to measure a model yourself | [bench/](bench/): one command, speed + memory + the tool test, many bit variants |
 
 The simplest setup is one machine: the model and the browser on the same computer, over
 `http://localhost`. Only reach for the gateway when the model lives somewhere else.
@@ -34,6 +35,7 @@ agents/                 Claude Code, OpenCode, the agent repl
 gateway/                Caddy config, key helper, Cloudflare Tunnel option
 hosted/                 cloud chat models tested with the app: which work, how fast, why others fail
 benchmarks/             agent bench across local models and Claude: which model to pick
+bench/                  aibench.py: benchmark a model end to end on your own machine
 ```
 
 ## Coming

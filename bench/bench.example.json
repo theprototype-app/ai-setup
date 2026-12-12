@@ -1,0 +1,42 @@
+{
+  "out_dir": "results",
+  "models_dir": "${AI_BENCH_MODELS}",
+  "cache_dir": "${AI_BENCH_CACHE}",
+  "port": 8640,
+
+  "runtimes": {
+    "llama.cpp": { "server": "${LLAMA_SERVER}", "args": ["-ngl", "99", "-fa", "on", "-np", "1", "--jinja", "--no-webui"] },
+    "mlx-lm": { "python": "${MLX_PYTHON}", "args": [] }
+  },
+
+  "speed": { "depths": [1024, 8192, 32768], "reps": 2, "max_tokens": 256 },
+
+  "app": { "core_dir": "core", "core_ref": "v1.94.1", "port": 7365 },
+  "toolmap": { "runs": 3, "profiles": ["full", "basic"], "window_min": 30 },
+
+  "hold": {
+    "wait_files": [],
+    "pause_check": "",
+    "acquire": "",
+    "release": "",
+    "max_hold_min": 60,
+    "retry_s": 60
+  },
+
+  "offload": { "after": "keep" },
+
+  "models": [
+    {
+      "key": "qwen3-4b",
+      "name": "Qwen3 4B Instruct 2507",
+      "ctx": 98304,
+      "request": { "chat_template_kwargs": { "enable_thinking": false } },
+      "variants": [
+        { "key": "q2k",  "quant": "Q2_K",   "runtime": "llama.cpp", "repo": "unsloth/Qwen3-4B-Instruct-2507-GGUF", "revision": "a06e946bb6b655725eafa393f4a9745d460374c9", "file": "Qwen3-4B-Instruct-2507-Q2_K.gguf" },
+        { "key": "q4km", "quant": "Q4_K_M", "runtime": "llama.cpp", "repo": "unsloth/Qwen3-4B-Instruct-2507-GGUF", "revision": "a06e946bb6b655725eafa393f4a9745d460374c9", "file": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf" },
+        { "key": "q8",   "quant": "Q8_0",   "runtime": "llama.cpp", "repo": "unsloth/Qwen3-4B-Instruct-2507-GGUF", "revision": "a06e946bb6b655725eafa393f4a9745d460374c9", "file": "Qwen3-4B-Instruct-2507-Q8_0.gguf" },
+        { "key": "mlx4", "quant": "MLX 4-bit", "runtime": "mlx-lm", "repo": "mlx-community/Qwen3-4B-Instruct-2507-4bit", "revision": "50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b" }
+      ]
+    }
+  ]
+}
