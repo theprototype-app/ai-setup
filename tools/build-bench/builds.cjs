@@ -22,7 +22,7 @@ function boxOf(d, o) {
 	}
 	return { box: b, parts: d.objects.filter((x) => ids.has(x.uuid) && x.box) };
 }
-const flowText = (d) => lc(JSON.stringify(d.flow || ''));
+const flowText = (d) => lc(JSON.stringify(d.flow || '')).replace(/"\s*:\s*"/g, '":"');
 const hasNode = (d, ...types) => types.some((t) => (d.nodeTypes || []).includes(t));
 const point = (id, text, ok, why) => ({ id, text, ok: !!ok, why });
 
@@ -41,8 +41,10 @@ const BUILDS = [
 			out.push(point('player', 'an object named Player', player, player ? `Player (${player.type})` : 'none named Player'));
 			const ctl = hasNode(d, 'charcontroller', 'moveinput', 'possessnode', 'keypress') || /charcontroller|moveinput|keypress|wasd/.test(flowText(d));
 			out.push(point('controls', 'movement is wired (a character controller, move input or key nodes)', ctl, ctl ? 'found: ' + (d.nodeTypes || []).filter((t) => /charcontroller|moveinput|possessnode|keypress/.test(t)).join(', ') : 'no controller, move input or key node in any graph'));
-			const cam = hasNode(d, 'camerafollow', 'camerarig', 'setcamera', 'follow2d') || !!d.playCamera;
-			out.push(point('camera', 'a camera follows the player (a follow / rig node or a play camera)', cam, cam ? 'found a camera node or play camera' : 'no camera node and no play camera'));
+			const camNode = (d.nodeTypes || []).find((t) => /^(camerafollow|camerarig|setcamera|follow2d)$/.test(t));
+			const camCtl = (flowText(d).match(/"camera":"(\w+)"/) || [])[1];
+			const cam = camNode || (camCtl && camCtl !== 'none');
+			out.push(point('camera', 'a camera follows the player (a camera node, or the character controller\'s own camera)', cam, cam ? (camNode ? 'node: ' + camNode : 'character controller camera: ' + camCtl) : 'no camera node and no controller camera'));
 			const coins = named(d, /^coin\b/i).filter((o) => !o.parent || !/^coin\b/i.test((d.objects.find((p) => p.uuid === o.parent) || {}).name || ''));
 			const centers = coins.map((o) => boxOf(d, o).box).filter(Boolean).map((b) => [(b[0][0] + b[1][0]) / 2, (b[0][2] + b[1][2]) / 2]);
 			let near = Infinity;
@@ -51,8 +53,9 @@ const BUILDS = [
 			const hud = lc(JSON.stringify(d.hud || ''));
 			out.push(point('score', 'the screen shows a score ("Score")', /score/.test(hud), /score/.test(hud) ? 'a HUD element holds "Score"' : 'no HUD element with "Score"'));
 			const win = /you win/.test(hud) || /you win/.test(flowText(d));
-			const collect = hasNode(d, 'onhit', 'proximity', 'distance', 'ontrigger', 'onoverlap', 'counter', 'collectible', 'pickup') || /collect|pickup/.test(flowText(d));
-			out.push(point('rules', 'collecting is wired and "You win!" exists', win && collect, `win text ${win ? 'found' : 'missing'}; collect logic ${collect ? 'found' : 'missing'}`));
+			const collect = hasNode(d, 'onhit', 'proximity', 'distance', 'counter') || /collect|pickup/.test(flowText(d));
+			const clean = d.lintErrors == null || d.lintErrors === 0;
+			out.push(point('rules', 'collecting is wired, "You win!" exists and the app\'s own check finds nothing', win && collect && clean, `win text ${win ? 'found' : 'missing'}; collect logic ${collect ? 'found' : 'missing'}; issues: ${d.lintErrors == null ? 'not read' : d.lintErrors}`));
 			return out;
 		}
 	},
@@ -124,4 +127,30 @@ const BUILDS = [
 	}
 ];
 
-module.exports = { SET_VERSION, BUILDS };
+/** every node type used in any graph, from whatever shape the app keeps its nodes in */
+function nodeTypesOf(flow) {
+	const types = [];
+	const seen = new Set(), ids = new Set();
+	const walk = (v) => {
+		if (!v || typeof v !== 'object' || seen.has(v)) return;
+		seen.add(v);
+		if (typeof v.type === 'string' && (v.id != null || v.data != null || v.position != null)) {
+			// the same node can sit in two stores (the open graph and the list of all graphs): count it once
+			const key = v.id != null ? String(v.id) : null;
+			if (!key || !ids.has(key)) types.push(v.type.toLowerCase());
+			if (key) ids.add(key);
+		}
+		for (const k of Object.keys(v)) walk(v[k]);
+	};
+	walk(flow && flow.nodes);
+	walk(flow && flow.graphs);
+	return types;
+}
+/** fills what the checks read from a raw dump: node types, and how many issues the app's own validate_scene named */
+function prepare(dump) {
+	dump.nodeTypes = nodeTypesOf(dump.flow);
+	dump.lintErrors = dump.validate && Array.isArray(dump.validate.issues) ? dump.validate.issues.length : null;
+	return dump;
+}
+
+module.exports = { SET_VERSION, BUILDS, prepare };

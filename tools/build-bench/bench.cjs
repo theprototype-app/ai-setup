@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // bench.cjs <core-dir> --model <id> [--preset anthropic|gemini|grok|custom] [--base-url <url>] [--key-file <file>]
 //           [--builds game,logic,prop] [--runs 3] [--out <dir>] [--label <text>] [--max-prompts 3] [--turn-min 15]
+//           [--price-in <per million tokens> --price-out <per million tokens>]
 // Runs the fixed build set (builds.cjs) through the app's own AI assistant on a dev server of <core-dir>
 // (a checkout of theprototype-app/core at the tag you measure; APP_URL says where it is served).
 // One fresh page per build. The key is read from --key-file (or BUILD_BENCH_KEY) in this process and put on the
@@ -8,7 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { SET_VERSION, BUILDS } = require('./builds.cjs');
+const { SET_VERSION, BUILDS, prepare } = require('./builds.cjs');
 
 const argv = process.argv.slice(2);
 const core = argv[0] && !argv[0].startsWith('--') ? path.resolve(argv.shift()) : null;
@@ -106,21 +107,6 @@ function dumpScene() {
 	})();
 }
 
-/** every node type used in any graph, from whatever shape the app keeps its nodes in */
-function nodeTypesOf(flow) {
-	const types = [];
-	const seen = new Set();
-	const walk = (v) => {
-		if (!v || typeof v !== 'object' || seen.has(v)) return;
-		seen.add(v);
-		if (typeof v.type === 'string' && (v.id != null || v.data != null || v.position != null)) types.push(v.type.toLowerCase());
-		for (const k of Object.keys(v)) walk(v[k]);
-	};
-	walk(flow && flow.nodes);
-	walk(flow && flow.graphs);
-	return types;
-}
-
 async function oneBuild(browser, build, run) {
 	const name = `${build.id}-r${run}`;
 	const dir = path.join(outDir, name);
@@ -181,7 +167,7 @@ async function oneBuild(browser, build, run) {
 	await Promise.all(pending);
 	const inPage = await page.evaluate(() => { window.__tp.test.v1.aiTools.setAiToolObserver(null); return window.__bench; });
 	const dump = await page.evaluate(dumpScene);
-	dump.nodeTypes = nodeTypesOf(dump.flow);
+	prepare(dump);
 	const checks = build.check(dump);
 	await page.screenshot({ path: path.join(dir, 'screen.png') }).catch(() => {});
 	fs.writeFileSync(path.join(dir, 'scene.json'), JSON.stringify(dump, null, 1));
@@ -194,6 +180,8 @@ async function oneBuild(browser, build, run) {
 		errors: { http: net.httpErrors, network: net.failed, tool: inPage.errors, chat: chatErrors },
 		score: checks.filter((c) => c.ok).length, of: checks.length, checks
 	};
+	// --price-in / --price-out: your model's price per million tokens (cached input is counted at the full price)
+	if (opt['price-in'] && opt['price-out']) row.cost = Math.round((row.tokens_in * Number(opt['price-in']) + row.tokens_out * Number(opt['price-out'])) / 1e4) / 100;
 	fs.writeFileSync(path.join(dir, 'result.json'), JSON.stringify(row, null, 1));
 	fs.appendFileSync(path.join(outDir, 'results.jsonl'), JSON.stringify(row) + '\n');
 	console.log(`ROW ${name} score ${row.score}/${row.of} wall ${row.wall_s}s calls ${row.model_calls} tools ${row.tool_calls} in ${row.tokens_in} out ${row.tokens_out} errors ${JSON.stringify(row.errors)} done ${done}`);
@@ -202,7 +190,7 @@ async function oneBuild(browser, build, run) {
 	return row;
 }
 
-(async () => {
+if (require.main === module) (async () => {
 	if (process.env.BUILD_BENCH_REMOTE_ONLY && !process.env.E2E_SLOT_REMOTE) { console.log('LOCAL-SLOT-REFUSED'); process.exit(97); }
 	fs.mkdirSync(outDir, { recursive: true });
 	console.log(`build bench: set v${SET_VERSION}, app ${app.version} (${app.tag}), model ${opt.model}, ${runs} run(s) of ${wanted.join(', ')}`);
