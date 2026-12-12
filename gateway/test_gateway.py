@@ -70,7 +70,7 @@ class GatewayTest(unittest.TestCase):
         with open(os.path.join(self.conf, 'clients', name + '.key')) as f:
             return f.read().strip()
 
-    def call(self, key=None, model='m-up', ip='10.0.0.1', method='POST'):
+    def call(self, key=None, model='m-up', ip='198.51.100.1', method='POST'):
         c = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
         h = {'X-Client-IP': ip, 'Content-Type': 'application/json'}
         if key is not None:
@@ -169,9 +169,9 @@ class GatewayTest(unittest.TestCase):
     def test_failed_keys_are_rate_limited_per_address(self):
         self.tool('add', 'app')
         for _ in range(5):
-            self.assertEqual(self.call('nope', ip='10.0.0.9')[0], 401)
-        self.assertEqual(self.call(self.key('app'), ip='10.0.0.9')[0], 429)
-        self.assertEqual(self.call(self.key('app'), ip='10.0.0.10')[0], 200)
+            self.assertEqual(self.call('nope', ip='198.51.100.9')[0], 401)
+        self.assertEqual(self.call(self.key('app'), ip='198.51.100.9')[0], 429)
+        self.assertEqual(self.call(self.key('app'), ip='198.51.100.10')[0], 200)
 
     def test_loose_mode_keys_file_is_refused(self):
         self.tool('add', 'app')
