@@ -17,6 +17,7 @@ const opt = {};
 for (let i = 0; i < argv.length; i += 2) opt[argv[i].replace(/^--/, '')] = argv[i + 1];
 if (!core || !opt.model) { console.error('usage: bench.cjs <core-dir> --model <id> [--preset anthropic] [--key-file f] [--builds a,b] [--runs 3] [--out dir]'); process.exit(64); }
 // --no-think 1: ask the server to skip the thinking block (chat_template_kwargs, honoured by the mlx server);
+// --no-think effort-low: for models with no off switch (GLM-5.3): chat_template_kwargs reasoning_effort low (no reasoning block seen);
 // --no-think system: fallback, "/no_think" appended to the system message (not honoured by Qwen3.8 on mlx_lm)
 function noThinkBody(req) {
 	if (!opt['no-think'] || req.method() !== 'POST' || !/\/chat\/completions(\?|$)/.test(req.url())) return null;
@@ -25,11 +26,13 @@ function noThinkBody(req) {
 		if (opt['no-think'] === 'system') {
 			const m = (b.messages || []).find((x) => x.role === 'system' && typeof x.content === 'string');
 			if (m) m.content += ' /no_think'; else (b.messages = b.messages || []).unshift({ role: 'system', content: '/no_think' });
-		} else b.chat_template_kwargs = { ...(b.chat_template_kwargs || {}), enable_thinking: false };
+		} else if (opt['no-think'] === 'effort-low') b.chat_template_kwargs = { ...(b.chat_template_kwargs || {}), reasoning_effort: 'low' };
+		else b.chat_template_kwargs = { ...(b.chat_template_kwargs || {}), enable_thinking: false };
 		return JSON.stringify(b);
 	} catch { return null; }
 }
 const preset = opt.preset || (opt['base-url'] ? 'custom' : 'anthropic');
+process.on('unhandledRejection', (e) => console.error('unhandled rejection (kept going):', String(e && e.message || e).split('\n')[0]));
 const runs = Number(opt.runs || 3), maxPrompts = Number(opt['max-prompts'] || 3), turnMs = Number(opt['turn-min'] || 15) * 60000;
 const wanted = (opt.builds || BUILDS.map((b) => b.id).join(',')).split(',');
 const outDir = path.resolve(opt.out || 'build-bench-out');
