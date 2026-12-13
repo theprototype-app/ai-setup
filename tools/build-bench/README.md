@@ -70,6 +70,8 @@ TP_BENCH_SESSION=... node tools/build-bench/connector.cjs /path/to/core \
   load the connector's tools. `--server <text>` names the connector when the folder has more than one.
 - `--no-join 1` measures time and tokens without a score. `--agent none` runs only the scorer page (a check of
   the setup, expect start scenes and low scores).
+- The connector offers the physics tools whatever the provider setting says (the app's own assistant has them off
+  by default), one more reason the two modes are not one table.
 - Rows carry `mode: "connector"`. Do not mix them with `bench.cjs` rows in one table: the agent, its system
   prompt and its tool list differ, and tokens in include whatever else the Claude Code session loads (other
   connectors of the account, folder instructions). Say what the session could see beside any table.
