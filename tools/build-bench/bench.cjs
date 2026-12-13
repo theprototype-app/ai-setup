@@ -118,8 +118,16 @@ async function oneBuild(browser, build, run) {
 	let baseUrl = opt['base-url'] || '';
 	// the key goes on here, outside the page
 	const isModelCall = (req) => req.method() === 'POST' && baseUrl && req.url().startsWith(baseUrl) && /\/(messages|chat\/completions)(\?|$)/.test(req.url());
-	await page.context().route((url) => !!baseUrl && url.href.startsWith(baseUrl), (route) => {
+	const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET,POST,OPTIONS' };
+	await page.context().route((url) => !!baseUrl && url.href.startsWith(baseUrl), async (route) => {
+		// a local server may send no CORS headers: answer the preflight here and add them to the answer
+		if (opt['add-cors'] && route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
 		const headers = { ...route.request().headers() };
+		if (opt['add-cors']) {
+			if (KEY) headers['authorization'] = 'Bearer ' + KEY;
+			const res = await route.fetch({ headers, timeout: 0 });
+			return route.fulfill({ response: res, headers: { ...res.headers(), ...cors } });
+		}
 		if (KEY) {
 			if ('x-api-key' in headers) headers['x-api-key'] = KEY;
 			else headers['authorization'] = 'Bearer ' + KEY;
