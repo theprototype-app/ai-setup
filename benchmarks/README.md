@@ -12,6 +12,9 @@ The Mac bench has two passes:
 [tool test](#tool-test) local models still do clearly better with the full list, so the build and speed
 numbers here remain the reference.
 
+Claude through the API (build cost, prompt caching, a tool-argument fix that doubled the score):
+see [claude-api-dec2026.md](claude-api-dec2026.md).
+
 To measure a model on your own machine (speed, memory and the tool test, for as many bit variants as you
 like), use [../bench/](../bench/).
 
