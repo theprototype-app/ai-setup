@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // bench.cjs <core-dir> --model <id> [--preset anthropic|gemini|grok|custom] [--base-url <url>] [--key-file <file>]
-//           [--builds game,logic,prop] [--runs 3] [--out <dir>] [--label <text>] [--max-prompts 3] [--turn-min 15]
+//           [--builds game,logic,prop] [--runs 3] [--out <dir>] [--label <text>] [--no-think 1|system] [--max-prompts 3] [--turn-min 15]
 //           [--price-in <per million tokens> --price-out <per million tokens>]
 // Runs the fixed build set (builds.cjs) through the app's own AI assistant on a dev server of <core-dir>
 // (a checkout of theprototype-app/core at the tag you measure; APP_URL says where it is served).
@@ -16,6 +16,19 @@ const core = argv[0] && !argv[0].startsWith('--') ? path.resolve(argv.shift()) :
 const opt = {};
 for (let i = 0; i < argv.length; i += 2) opt[argv[i].replace(/^--/, '')] = argv[i + 1];
 if (!core || !opt.model) { console.error('usage: bench.cjs <core-dir> --model <id> [--preset anthropic] [--key-file f] [--builds a,b] [--runs 3] [--out dir]'); process.exit(64); }
+// --no-think 1: ask the server to skip the thinking block (chat_template_kwargs, honoured by the mlx server);
+// --no-think system: fallback, "/no_think" appended to the system message (not honoured by Qwen3.8 on mlx_lm)
+function noThinkBody(req) {
+	if (!opt['no-think'] || req.method() !== 'POST' || !/\/chat\/completions(\?|$)/.test(req.url())) return null;
+	try {
+		const b = JSON.parse(req.postData() || '');
+		if (opt['no-think'] === 'system') {
+			const m = (b.messages || []).find((x) => x.role === 'system' && typeof x.content === 'string');
+			if (m) m.content += ' /no_think'; else (b.messages = b.messages || []).unshift({ role: 'system', content: '/no_think' });
+		} else b.chat_template_kwargs = { ...(b.chat_template_kwargs || {}), enable_thinking: false };
+		return JSON.stringify(b);
+	} catch { return null; }
+}
 const preset = opt.preset || (opt['base-url'] ? 'custom' : 'anthropic');
 const runs = Number(opt.runs || 3), maxPrompts = Number(opt['max-prompts'] || 3), turnMs = Number(opt['turn-min'] || 15) * 60000;
 const wanted = (opt.builds || BUILDS.map((b) => b.id).join(',')).split(',');
@@ -123,16 +136,17 @@ async function oneBuild(browser, build, run) {
 		// a local server may send no CORS headers: answer the preflight here and add them to the answer
 		if (opt['add-cors'] && route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
 		const headers = { ...route.request().headers() };
+		const post = noThinkBody(route.request());
 		if (opt['add-cors']) {
 			if (KEY) headers['authorization'] = 'Bearer ' + KEY;
-			const res = await route.fetch({ headers, timeout: 0 });
+			const res = await route.fetch({ headers, timeout: 0, ...(post ? { postData: post } : {}) });
 			return route.fulfill({ response: res, headers: { ...res.headers(), ...cors } });
 		}
 		if (KEY) {
 			if ('x-api-key' in headers) headers['x-api-key'] = KEY;
 			else headers['authorization'] = 'Bearer ' + KEY;
 		}
-		return route.continue({ headers });
+		return route.continue({ headers, ...(post ? { postData: post } : {}) });
 	});
 	page.on('response', (res) => {
 		if (!isModelCall(res.request())) return;
@@ -181,7 +195,7 @@ async function oneBuild(browser, build, run) {
 	fs.writeFileSync(path.join(dir, 'scene.json'), JSON.stringify(dump, null, 1));
 	const chatErrors = dump.messages.filter((m) => m.role === 'error').length;
 	const row = {
-		set: SET_VERSION, build: build.id, run, label: opt.label || '', model: opt.model, preset, app,
+		set: SET_VERSION, build: build.id, run, label: opt.label || '', no_think: opt['no-think'] || 'off', model: opt.model, preset, app,
 		when: new Date().toISOString(), wall_s: Math.round(wall * 10) / 10, prompts, said_done: done, timed_out: timedOut,
 		model_calls: net.calls, tool_calls: inPage.calls.length, tool_calls_wire: net.toolCalls,
 		tokens_in: net.in + net.cacheRead + net.cacheWrite, tokens_in_cached: net.cacheRead, tokens_out: net.out,
