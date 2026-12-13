@@ -47,6 +47,33 @@ node tools/build-bench/summarize.cjs out/v1.99.1
 
 `results.jsonl` holds one line per run; `<build>-r<n>/` holds `result.json`, `scene.json` and `screen.png`.
 
+## Connector mode
+
+`connector.cjs` runs the same builds through the app's connector instead of its own assistant, so no API key is
+used: the agent is Claude Code on your own subscription.
+
+- **The agent** is a fresh interactive Claude Code session per build (`window.cjs` starts it in its own tmux
+  session), in a small folder whose only connector is the app's. It is never `claude -p`.
+- **The tokens** come from that session's transcript (`transcript.cjs`): one usage per model message, summed
+  (in, cache read, cache write, out). Calls to the connector's tools are counted apart from other tool calls.
+- **The score** is the unchanged checklist, read by a second page that joins the session the connector builds in.
+  The person hosting that session lets the page in, with edit rights.
+
+```
+TP_BENCH_SESSION=... node tools/build-bench/connector.cjs /path/to/core \
+  --site https://theprototype.app/ --agent-dir /path/to/small-folder --runs 3 --out out/connector --label v2.0.0
+```
+
+- The session to join is read from the environment only. It is never an argument, never printed, and it is cut
+  out of every file the script writes. Set it without typing it into a shell history.
+- `--agent-args "--tools ToolSearch"` (the default) leaves Claude Code only its tool search, which it needs to
+  load the connector's tools. `--server <text>` names the connector when the folder has more than one.
+- `--no-join 1` measures time and tokens without a score. `--agent none` runs only the scorer page (a check of
+  the setup, expect start scenes and low scores).
+- Rows carry `mode: "connector"`. Do not mix them with `bench.cjs` rows in one table: the agent, its system
+  prompt and its tool list differ, and tokens in include whatever else the Claude Code session loads (other
+  connectors of the account, folder instructions). Say what the session could see beside any table.
+
 ## Comparing two versions
 
 Same set version, same model, same provider settings, three or more runs each. A version passes when, per build,
