@@ -20,7 +20,7 @@ Model: Inkling 2 Small, GGUF UD-IQ1_S, llama.cpp server (jinja, 96k context, tem
 
 ## Reading
 
-- game: 2.0 median score 6 (4 - 6) against 0 (0 - 6) on 1.99.1: two of three 1.99.1 runs built nothing. 2.0 took longer on its median (820 s vs 421 s) because those empty 1.99.1 runs stopped early.
+- game: 2.0 median score 6 (4 - 6) against 0 (0 - 6) on 1.99.1: two of three 1.99.1 runs built nothing. 2.0 took longer on its median (820 s vs 421 s).
 - logic: score 6 on both; 2.0 slightly slower (224 s vs 160 s) with one more call.
 - prop: 2.0 median 7 (7 - 7) against 5 (4 - 7); time and tokens overlap within the spread.
 - Three runs with thinking on is a small, noisy sample. Read it as: quality equal or better on 2.0, time not lower.
