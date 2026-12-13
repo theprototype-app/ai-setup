@@ -6,7 +6,7 @@
 //   the agent  = a fresh interactive Claude Code session per build (window.cjs), whose only connector is the app's;
 //   the tokens = that session's transcript (transcript.cjs);
 //   the score  = the unchanged checklist, read by a second page that JOINS the session the connector builds in.
-// The session to join is read from the environment (TP_BENCH_SESSION) and nowhere else: it is never an argument,
+// The session to join is read from the environment (TP_BENCH_SESSION, or an invite link in TP_BENCH_INVITE) and nowhere else: it is never an argument,
 // never printed, and it is cut out of everything this script writes. The person hosting lets the page in (once).
 // <core-dir> is only used for its browser helpers (tests/e2e/helpers.cjs).
 const fs = require('fs');
@@ -22,9 +22,14 @@ const opt = {};
 for (let i = 0; i < argv.length; i += 2) opt[argv[i].replace(/^--/, '')] = argv[i + 1];
 const JOIN = !opt['no-join'], AGENT = opt.agent !== 'none';
 if (!opt.site || (JOIN && !core) || (AGENT && !opt['agent-dir'])) { console.error('usage: connector.cjs <core-dir> --site <https://...> --agent-dir <folder> [--label t] [--builds a,b] [--runs 3] [--out dir]'); process.exit(64); }
-const SESSION = (process.env.TP_BENCH_SESSION || '').trim();
+// TP_BENCH_INVITE = an invite link of that session (…#<host>&invite=<token>): the page joins with it and the host is
+// not asked. It names the session too, so TP_BENCH_SESSION is not needed beside it.
+const INVITE_HASH = ((process.env.TP_BENCH_INVITE || '').trim().split('#')[1] || '').trim();
+const INVITE_TOKEN = (/(?:^|&)invite=([^&~]*)/i.exec(INVITE_HASH) || [])[1] || '';
+const SESSION = ((process.env.TP_BENCH_SESSION || '').trim() || (INVITE_TOKEN ? INVITE_HASH.split(/[&~]/)[0] : '')).toLowerCase();
 delete process.env.TP_BENCH_SESSION; // not inherited by the browser helpers or the agent window
-if (JOIN && AGENT && !SESSION) { console.error('TP_BENCH_SESSION is not set (the session the connector builds in; environment only)'); process.exit(64); }
+delete process.env.TP_BENCH_INVITE;
+if (JOIN && AGENT && !SESSION) { console.error('TP_BENCH_SESSION or TP_BENCH_INVITE is not set (the session the connector builds in; environment only)'); process.exit(64); }
 const runs = Number(opt.runs || 3), maxPrompts = Number(opt['max-prompts'] || 3), turnMs = Number(opt['turn-min'] || 15) * 60000;
 const wanted = (opt.builds || BUILDS.map((b) => b.id).join(',')).split(',');
 const outDir = path.resolve(opt.out || 'build-bench-out');
@@ -35,7 +40,7 @@ const PREFACE = 'You are connected to the ThePrototype app through its connector
 
 let ownId = '';
 /** nothing this script writes may hold the session or this page's own address */
-const scrub = (text) => { let t = String(text); for (const id of [SESSION, ownId]) if (id) t = t.split(id).join('<peer>'); return t; };
+const scrub = (text) => { let t = String(text); for (const id of [INVITE_HASH, INVITE_TOKEN, SESSION, ownId]) if (id) t = t.replace(new RegExp(id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '<peer>'); return t; };
 
 async function joinPage() {
 	process.env.APP_URL = opt.site;
@@ -52,6 +57,19 @@ async function joinPage() {
 	const info = { browser, page, version, joined: false };
 	if (!SESSION) return info;
 	ownId = await page.waitForFunction(() => { let p; window.__tp.test.v1.peers.subscribe((v) => (p = v))(); return p && p.peer && p.peer.open && p.peer.id ? p.peer.id : false; }, null, { timeout: 30000 }).then((r) => r.jsonValue());
+	const open = () => page.evaluate((id) => new Promise((r) => window.__tp.test.v1.peers.subscribe((p) => r(Object.entries((p && p.connections) || {}).some(([k, c]) => k.toLowerCase() === id && c && c.open)))()), SESSION).catch(() => false);
+	if (INVITE_TOKEN) {
+		// the link, as a person pastes it into the address bar: the app takes the token out of the URL at once
+		await page.evaluate((h) => void (location.hash = h), INVITE_HASH);
+		console.log('JOIN-INVITE: dialled with the invite link');
+		const end = Date.now() + 120000;
+		while (Date.now() < end && !(await open())) await sleep(1000);
+		if (!(await open())) throw new Error('the invite did not let the page in within 120 s (used up, expired or revoked?)');
+		info.joined = true;
+		console.log('JOINED');
+		await sleep(8000);
+		return info;
+	}
 	const field = page.locator('input[placeholder="Enter peer ID to connect"]');
 	for (const until = Date.now() + 30000; Date.now() < until && !(await field.isVisible().catch(() => false)); await sleep(250)) {
 		for (const sel of ['#connect-squeeze-dot', '#connect-join']) if (await page.locator(sel).isVisible().catch(() => false)) await page.locator(sel).click().catch(() => {});
@@ -59,7 +77,6 @@ async function joinPage() {
 	await field.fill(SESSION);
 	await page.getByRole('button', { name: 'Connect', exact: true }).click({ timeout: 60000 });
 	console.log('JOIN-ASKED: the host device now shows a request for this page. Let it in with edit rights.');
-	const open = () => page.evaluate((id) => new Promise((r) => window.__tp.test.v1.peers.subscribe((p) => r(!!(p && p.connections && p.connections[id] && p.connections[id].open)))()), SESSION).catch(() => false);
 	const until = Date.now() + Number(opt['join-min'] || 10) * 60000;
 	while (Date.now() < until && !(await open())) await sleep(1000);
 	if (!(await open())) throw new Error('the host did not let the page in within the wait');

@@ -64,7 +64,9 @@ TP_BENCH_SESSION=... node tools/build-bench/connector.cjs /path/to/core \
   --site https://theprototype.app/ --agent-dir /path/to/small-folder --runs 3 --out out/connector --label v2.0.0
 ```
 
-- The session to join is read from the environment only. It is never an argument, never printed, and it is cut
+- `TP_BENCH_INVITE=<invite link>` in place of `TP_BENCH_SESSION` joins with an invite made on the host (edit rights):
+  nobody has to let the page in. Revoke the invite after the run.
+- The session or invite is read from the environment only. It is never an argument, never printed, and it is cut
   out of every file the script writes. Set it without typing it into a shell history.
 - `--agent-args "--tools ToolSearch"` (the default) leaves Claude Code only its tool search, which it needs to
   load the connector's tools. `--server <text>` names the connector when the folder has more than one.
