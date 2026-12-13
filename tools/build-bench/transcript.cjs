@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// transcript.cjs <session.jsonl> [--server <text>] [--from <marker>] [--to <marker>]
+// transcript.cjs <session.jsonl> [--server <text>] [--from <marker>] [--to <marker>] [--since <ISO time>] [--until <ISO time>]
 // Counts what one Claude Code session spent, from its own transcript file: model calls, tokens, connector tool calls.
 // A model call is written as several lines with the same message.id: one usage is taken per id (the largest value
 // of each field, since a later line of the same call can only have grown), then summed.
@@ -10,7 +10,7 @@
 // Prints counts and tool NAMES only. Tool arguments and answers are never printed or copied: they can hold ids.
 const fs = require('fs');
 
-/** @param {string} file @param {{server?: string, from?: string, to?: string}} [o] */
+/** @param {string} file @param {{server?: string, from?: string, to?: string, since?: string, until?: string}} [o] */
 function readTranscript(file, o = {}) {
 	const server = String(o.server || 'prototype').toLowerCase();
 	const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
@@ -19,7 +19,10 @@ function readTranscript(file, o = {}) {
 	let start = 0, end = lines.length;
 	if (o.from) { const i = lines.findIndex((l) => isPrompt(l) && textOf(l.message).includes(o.from)); if (i < 0) throw new Error('no prompt holds the --from marker'); start = i; }
 	if (o.to) { const i = lines.findIndex((l, k) => k > start && isPrompt(l) && textOf(l.message).includes(o.to)); if (i >= 0) end = i; }
-	const part = lines.slice(start, end);
+	// since / until: ISO times, for a window that did the job in the middle of other work (no prompt of its own to mark it)
+	const t0 = o.since ? Date.parse(o.since) : -Infinity, t1 = o.until ? Date.parse(o.until) : Infinity;
+	const timed = Number.isFinite(t0) || Number.isFinite(t1);
+	const part = lines.slice(start, end).filter((l) => !timed || (l.timestamp && Date.parse(l.timestamp) >= t0 && Date.parse(l.timestamp) <= t1));
 	const calls = new Map(); // message.id -> usage
 	const connector = (name) => { const m = /^mcp__(.+?)__(.+)$/.exec(name || ''); return m && m[1].toLowerCase().includes(server) ? m[2] : null; };
 	const tools = [], other = [], toolIds = new Map(), seenUse = new Set();
@@ -58,6 +61,7 @@ function readTranscript(file, o = {}) {
 	}
 	const sum = { in: 0, cacheRead: 0, cacheWrite: 0, out: 0 };
 	for (const c of calls.values()) for (const k of Object.keys(sum)) sum[k] += c[k];
+	if (!firstPrompt && Number.isFinite(t0)) firstPrompt = new Date(t0).toISOString();
 	const wall = firstPrompt && lastAssistant ? (Date.parse(lastAssistant) - Date.parse(firstPrompt)) / 1000 : 0;
 	return {
 		claude_code: version, models: [...models], effort: [...efforts], prompts,

@@ -21,7 +21,7 @@ const core = argv[0] && !argv[0].startsWith('--') ? path.resolve(argv.shift()) :
 const opt = {};
 for (let i = 0; i < argv.length; i += 2) opt[argv[i].replace(/^--/, '')] = argv[i + 1];
 const JOIN = !opt['no-join'], AGENT = opt.agent !== 'none';
-if (!opt.site || (JOIN && !core) || (AGENT && !opt['agent-dir'])) { console.error('usage: connector.cjs <core-dir> --site <https://...> --agent-dir <folder> [--label t] [--builds a,b] [--runs 3] [--out dir]'); process.exit(64); }
+if (!opt.site || (JOIN && !core) || (AGENT && opt.agent !== 'external' && !opt['agent-dir'])) { console.error('usage: connector.cjs <core-dir> --site <https://...> --agent-dir <folder> [--label t] [--builds a,b] [--runs 3] [--out dir]'); process.exit(64); }
 // TP_BENCH_INVITE = an invite link of that session (…#<host>&invite=<token>): the page joins with it and the host is
 // not asked. It names the session too, so TP_BENCH_SESSION is not needed beside it.
 const INVITE_HASH = ((process.env.TP_BENCH_INVITE || '').trim().split('#')[1] || '').trim();
@@ -115,7 +115,24 @@ async function oneBuild(S, build, run) {
 		await sleep(3000);
 	}
 	let win = null, used = null;
-	if (AGENT) {
+	if (AGENT && opt.agent === 'external') {
+		// the agent is a window that is already open (a person's own interactive one): it reads prompt.txt, builds through
+		// its connector and writes agent-done (one word, DONE when it finished the build); its tokens are the part of its
+		// transcript between the two times
+		fs.rmSync(path.join(dir, 'agent-done'), { force: true });
+		fs.writeFileSync(path.join(dir, 'prompt.txt'), PREFACE + build.prompt);
+		const since = new Date().toISOString();
+		console.log(`AGENT-READY ${name} ${path.join(dir, 'prompt.txt')}`);
+		const until0 = Date.now() + turnMs * maxPrompts;
+		while (!fs.existsSync(path.join(dir, 'agent-done')) && Date.now() < until0) await sleep(1000);
+		const done = fs.existsSync(path.join(dir, 'agent-done'));
+		const word = done ? fs.readFileSync(path.join(dir, 'agent-done'), 'utf8') : '';
+		win = { prompts: 1, said_done: /\bDONE\b/.test(word), timed_out: !done };
+		if (!done) notes.push('agent window: no agent-done file in time');
+		await sleep(3000); // the window's last lines reach its transcript
+		if (opt.transcript) { used = readTranscript(path.resolve(opt.transcript), { server: opt.server, since, until: new Date().toISOString() }); notes.push('agent = an open interactive window: every call carries that window\'s own earlier context'); }
+		console.log(`AGENT-END ${name}`);
+	} else if (AGENT) {
 		const extra = (opt['agent-args'] || '--tools ToolSearch').split(' ').filter(Boolean);
 		win = await runWindow({ dir: path.resolve(opt['agent-dir']), prompt: PREFACE + build.prompt, model: opt.model || 'sonnet', effort: opt.effort || 'medium', args: extra, maxPrompts, turnMs, name: 'bench-' + build.id, log: console.log });
 		if (win.problem) notes.push('agent window: ' + win.problem);
