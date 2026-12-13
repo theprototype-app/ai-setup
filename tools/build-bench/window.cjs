@@ -87,7 +87,7 @@ async function runWindow(o) {
 			const t = tail(file);
 			const idle = t.assistants > 0 && t.stop === 'end_turn' && !t.pendingTool && Date.now() - quietSince > 6000;
 			if (idle) {
-				done = /\bDONE\b/.test(t.text);
+				done = /^\W*DONE\W*$/.test(String(t.text || '').trim().split('\n').pop()); // "I am not replying DONE" is not it
 				if (done || prompts >= maxPrompts) break;
 				prompts++;
 				log(`  no DONE yet: prompt ${prompts}`);
