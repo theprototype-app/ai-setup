@@ -6,7 +6,7 @@
   report --out DIR            rebuild map-table.md from results.jsonl
 
 Bridge = core's tools/agent in MCP stdio mode: the same tools a local model gets. The model is any
-OpenAI-compatible endpoint. basic = the bridge's own `--tools basic` list (app 1.94.0 or later);
+OpenAI-compatible endpoint. basic = the bridge's short family list (`--tools compact`, the default from app 2.0; the id 'basic' is kept for older results);
 full = every tool the bridge lists. Never prints the room link. Resumes from results.jsonl.
 """
 import glob, json, os, re, subprocess, sys, threading, time, urllib.request, urllib.error

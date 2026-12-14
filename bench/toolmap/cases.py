@@ -70,12 +70,12 @@ C('align', 'scene', 'align_objects', 'Line up the three boxes a1, a2, a3 so they
 C('list-scene', 'scene', 'list_scene', 'How many objects are in the scene and what are their names? Answer in one sentence.', [B('p-one', 0), B('p-two', 3), B('p-three', 6)],
   lambda w, c: len(ok(w, c, 'list_scene')) >= 1, True)
 C('clear', 'scene', 'clear_scene', 'Remove everything from the scene.', [B('x1', 0), B('x2', 3)], lambda w, c: len(w.objs) == 0)
-C('undo', 'scene', 'undo_last', 'I did not want the box called oops, undo that last step you just did. (Make the box oops first, then undo it.)',
-  check=lambda w, c: not w.has('oops') and ok(w, c, 'undo_last') != [], weak=False)
+C('undo', 'scene', 'history', 'I did not want the box called oops, undo that last step you just did. (Make the box oops first, then undo it.)',
+  check=lambda w, c: not w.has('oops') and ok(w, c, 'history') != [], weak=False)
 C('set-pivot', 'scene', 'set_pivot', 'Set the pivot of the box called door to its left edge (x=-1 relative to its centre) without moving it.', [B('door', 0, 1, 0, '#8b5a2b', scale=[2, 2, 0.2])],
   lambda w, c: len(ok(w, c, 'set_pivot')) >= 1, True)
-C('create-pivot', 'scene', 'create_pivot', 'Put the boxes arm-a and arm-b under one new group whose origin is the point x=0, y=0, z=0, so I can turn them together.', [B('arm-a', 2), B('arm-b', 4)],
-  lambda w, c: len(ok(w, c, 'create_pivot')) >= 1, True)
+C('create-pivot', 'scene', 'set_pivot', 'Put the boxes arm-a and arm-b under one new group whose origin is the point x=0, y=0, z=0, so I can turn them together.', [B('arm-a', 2), B('arm-b', 4)],
+  lambda w, c: len([x for x in ok(w, c, 'set_pivot') if (x.get('args') or {}).get('group')]) >= 1, True)
 C('set-geometry', 'scene', 'set_geometry', 'Change the box called pillar into a cylinder, 0.5 m radius and 4 m tall.', [B('pillar')],
   lambda w, c: 'ylinder' in str(w.obj('pillar').get('geometry')))
 C('create-shapes', 'scene', 'create_shapes', 'Build a tiny table in one go: a flat top 2x0.1x1 m at height 1 and four legs 0.1 m thick under the corners. Name them table-*.',
@@ -162,10 +162,10 @@ C('probe', 'inspect', 'probe', 'What is directly under the point x=2, z=0 (heigh
 C('screenshot', 'inspect', 'screenshot', 'Take a look at the scene and describe what you see in one sentence.', [B('crate', 0, 0.5, 0, '#cc3333')], check=lambda w, c: len(ok(w, c, 'screenshot')) >= 1, weak=True)
 C('logs', 'inspect', 'logs', 'Show me the recent warnings and errors from the page log.', check=lambda w, c: len(ok(w, c, 'logs')) >= 1, weak=True)
 C('inspect-runtime', 'inspect', 'inspect_runtime', 'What is the game doing right now in Play?', check=lambda w, c: len(ok(w, c, 'inspect_runtime')) >= 1, weak=True)
-C('where-users', 'inspect', 'where_are_users', 'Where is everyone in the session and where are they looking?', check=lambda w, c: len(ok(w, c, 'where_are_users')) >= 1, weak=True)
+C('where-users', 'inspect', 'status', 'Where is everyone in the session and where are they looking?', check=lambda w, c: len([x for x in ok(w, c, 'status') if (x.get('args') or {}).get('users')]) >= 1, weak=True)
 C('status', 'inspect', 'status', 'Are you connected to the session? Check.', check=lambda w, c: len(ok(w, c, 'status')) >= 1, weak=True)
 C('what-can', 'inspect', 'what_can_you_do', 'What can you do in this scene editor? Summarise briefly.', check=lambda w, c: len(ok(w, c, 'what_can_you_do')) >= 1, weak=True)
-C('save', 'inspect', 'save_scene', 'Save the scene as dog-park-v1.', [B('crate')], check=lambda w, c: len(ok(w, c, 'save_scene')) >= 1, weak=True)
+C('save', 'inspect', 'scene', 'Save the scene as dog-park-v1.', [B('crate')], check=lambda w, c: len(ok(w, c, 'scene')) >= 1, weak=True)
 
 # ---- combo: the dog-park style multi-step task (closest to what the bench measured) ------------------------------
 C('combo-fence', 'combo', 'create_objects,create_shapes,duplicate', 'Build a low wooden fence: 6 posts 0.1 m thick and 1 m tall, 1 m apart along x from x=0, each named fence-post-N, plus one long rail across them at 0.8 m.',

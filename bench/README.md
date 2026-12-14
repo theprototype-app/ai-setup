@@ -83,7 +83,7 @@ Examples: a lock tool with "take" and "release" subcommands that exits non-zero 
   join and presses Allow on every question an AI edit asks (from app 1.94 a clear asks first). A localhost app with
   no `.env` signals through core's local-dev server on port 9001, which the tool starts and stops. A pass is the right tool run without an
   error and the scene checked afterwards. **full** offers every tool; **basic** offers the bridge's
-  `--tools basic` list and the model looks up the rest. The full list is about 64k tokens, so give the model
+  short family list (`--tools compact`, the default since app 2.0) and the model looks up the rest. The full list is about 64k tokens, so give the model
   a context of at least 96k. Tasks: `toolmap/cases.py`; verdicts: `toolmap/runner.py`.
 - **bits per weight** = weight file bytes x 8 / parameters (from Hugging Face, or `params_b`).
 
