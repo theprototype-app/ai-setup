@@ -78,6 +78,37 @@ TP_BENCH_SESSION=... node tools/build-bench/connector.cjs /path/to/core \
   prompt and its tool list differ, and tokens in include whatever else the Claude Code session loads (other
   connectors of the account, folder instructions). Say what the session could see beside any table.
 
+- `--agent external` uses a window that is already open as the agent: at each `AGENT-READY <row> <prompt.txt>` line
+  that window reads the task, builds through its own connector and writes one word (`DONE`) into `<row>/agent-done`.
+  `--transcript <file.jsonl>` gives its tokens: the part of that transcript between the two times. Every call then
+  carries the window's own earlier context, so compare two sides of one window, never against fresh-session rows.
+
+### Small set, 1.99.1 vs 2.0 (14 Dec 2026)
+
+game, logic and prop, 1 run each, agent = an open interactive Claude Code window, effort medium.
+1.99.1 = theprototype.app; 2.0 = the 2.0 preview build `2.0.0-next+9dc0921f9` (before the last 2.0 changes).
+
+| build | 1.99.1 score | 2.0 score | 1.99.1 calls (tool / model) | 2.0 calls (tool / model) | 1.99.1 tokens in / out | 2.0 tokens in / out | 2.0 time |
+|---|---|---|---|---|---|---|---|
+| game  | 0/7 | 6/7 | 9 / 8 | 30 / 26 | 789k / 4.2k | 2.58M / 6.9k | 84 s |
+| logic | 6/7 | 5/7 | 4 / 3 | 5 / 5   | 356k / 1.0k | 574k / 1.6k  | 18 s |
+| prop  | 0/7 | 6/7 | 1 / 2 | 5 / 7   | 243k / 1.0k | 849k / 2.5k  | 24 s |
+
+- **Not the same model**: the 1.99.1 side ran on Claude Fable 5.2, the 2.0 side on Claude Opus 5.5 (two windows).
+  Read the scores as "can it build at all", not as a model or version ranking. Tokens in are almost all cache reads of
+  the window's own context (98 to 99 %).
+- **Why 1.99.1 built nothing in game and prop**: Claude Code sends a tool field whose schema has no `type` as JSON
+  text. 1.99.1 refused those fields (`expected array, got string`), so no object could be made. 2.0 turns that text
+  back into the list (every 2.0 answer says `coerced: objects: JSON text -> array`) and every call went through:
+  0 tool errors on the 2.0 side.
+- **The 2.0 NOs are not the builds**:
+  - game `rules`: the app's own `run validate` flags the 5 coin pickups as "nothing wired into it" although
+    "Collect on touch" needs no wire (its own card says so), and a Compare value node as acting on nothing. App issue.
+  - logic `nodes-only` and `toggle`, prop `one-object`: the reset between rows left the previous row behind (the
+    game row's nodes, including a library Compare node counted as code; the logic row's Door and Button). Fixed in
+    `connector.cjs` (the reset now uses the app's full clear); the next run shows whether it holds.
+  - Apart from those, each 2.0 build had every part its checks ask for.
+
 ## Comparing two versions
 
 Same set version, same model, same provider settings, three or more runs each. A version passes when, per build,

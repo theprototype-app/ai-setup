@@ -91,7 +91,10 @@ const tool = (page, name, args) => page.evaluate(([t, a]) => window.__tp.test.v1
 
 /** an empty scene, as a person's page may make one; says what is left when it could not */
 async function emptyScene(page) {
-	await tool(page, 'clear_scene', {});
+	// the app's full clear first (objects, flow graphs, HUD, game state, for every peer): clear_scene on 2.0 waits for
+	// the person to allow it, and it never cleared the scene graph's nodes, so a row's nodes reached the next row's checks
+	const full = await page.evaluate(() => { const s = window.__tp.test.v1.sceneSwitch; return s && s.clearSceneEverything ? s.clearSceneEverything().then(() => true, () => false) : false; }).catch(() => false);
+	if (!full) await tool(page, 'clear_scene', {});
 	await sleep(2500);
 	let left = await count(page);
 	if (left) {
