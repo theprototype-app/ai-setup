@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // bench.cjs <core-dir> --model <id> [--preset anthropic|gemini|grok|custom] [--base-url <url>] [--key-file <file>]
 //           [--builds game,logic,prop] [--runs 3] [--out <dir>] [--label <text>] [--no-think 1|system] [--max-prompts 3] [--turn-min 15]
-//           [--price-in <per million tokens> --price-out <per million tokens>]
+//           [--price-in <per million tokens> --price-out <per million tokens>] [--set build|edit|commands] [--oracle 1]
+// --set edit / commands: the short task sets of sets.cjs on a fixed start scene (default: the build set).
+// --oracle 1: no model; each task runs its worked steps (sets.cjs ORACLE) to prove the checks score full marks.
 // Runs the fixed build set (builds.cjs) through the app's own AI assistant on a dev server of <core-dir>
 // (a checkout of theprototype-app/core at the tag you measure; APP_URL says where it is served).
 // One fresh page per build. The key is read from --key-file (or BUILD_BENCH_KEY) in this process and put on the
@@ -9,7 +11,9 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { SET_VERSION, BUILDS, prepare } = require('./builds.cjs');
+const BUILD_SET = require('./builds.cjs');
+const { SETS, ORACLE } = require('./sets.cjs');
+const { prepare } = BUILD_SET;
 const { dumpScene } = require('./scene.cjs');
 
 const argv = process.argv.slice(2);
@@ -35,6 +39,11 @@ function noThinkBody(req) {
 const preset = opt.preset || (opt['base-url'] ? 'custom' : 'anthropic');
 process.on('unhandledRejection', (e) => console.error('unhandled rejection (kept going):', String(e && e.message || e).split('\n')[0]));
 const runs = Number(opt.runs || 3), maxPrompts = Number(opt['max-prompts'] || 3), turnMs = Number(opt['turn-min'] || 15) * 60000;
+const SET = opt.set || 'build';
+if (SET !== 'build' && !SETS[SET]) { console.error('unknown --set ' + SET + ' (build, ' + Object.keys(SETS).join(', ') + ')'); process.exit(64); }
+const SET_VERSION = SET === 'build' ? BUILD_SET.SET_VERSION : SETS[SET].SET_VERSION;
+const BUILDS = SET === 'build' ? BUILD_SET.BUILDS : SETS[SET].TASKS.map((t) => ({ ...t, setup: SETS[SET].START }));
+const ORACLE_RUN = !!opt.oracle;
 const wanted = (opt.builds || BUILDS.map((b) => b.id).join(',')).split(',');
 const outDir = path.resolve(opt.out || 'build-bench-out');
 const KEY = (opt['key-file'] ? fs.readFileSync(opt['key-file'], 'utf8') : process.env.BUILD_BENCH_KEY || '').trim();
@@ -78,6 +87,7 @@ async function oneBuild(browser, build, run) {
 	const page = A.page;
 	const net = { calls: 0, httpErrors: 0, failed: 0, in: 0, out: 0, cacheRead: 0, cacheWrite: 0, toolCalls: 0, statuses: [] };
 	const pending = [];
+	let offered = null;
 	let baseUrl = opt['base-url'] || '';
 	// the key goes on here, outside the page
 	const isModelCall = (req) => req.method() === 'POST' && baseUrl && req.url().startsWith(baseUrl) && /\/(messages|chat\/completions)(\?|$)/.test(req.url());
@@ -85,6 +95,7 @@ async function oneBuild(browser, build, run) {
 	await page.context().route((url) => !!baseUrl && url.href.startsWith(baseUrl), async (route) => {
 		// a local server may send no CORS headers: answer the preflight here and add them to the answer
 		if (opt['add-cors'] && route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+		if (!offered && route.request().method() === 'POST') { try { const b = JSON.parse(route.request().postData() || '{}'); if (Array.isArray(b.tools)) offered = b.tools.map((t) => t.name || (t.function && t.function.name)).filter(Boolean); } catch {} }
 		const headers = { ...route.request().headers() };
 		const post = noThinkBody(route.request());
 		if (opt['add-cors']) {
@@ -113,17 +124,74 @@ async function oneBuild(browser, build, run) {
 		P.setAiEnabled(true);
 		return new Promise((r) => P.aiProviders.subscribe((v) => r(v[v.length - 1].baseUrl))());
 	}, [preset, opt.model, opt['base-url'] || '']);
-	for (const [tool, args] of build.setup) await page.evaluate(([t, a]) => window.__tp.test.v1.aiTools.executeAiTool(t, a), [tool, args]);
-	await page.evaluate(() => {
-		window.__bench = { calls: [], errors: 0 };
-		window.__tp.test.v1.aiTools.setAiToolObserver((n) => { window.__bench.calls.push(n); return (res) => { if (res && typeof res === 'object' && res.error) window.__bench.errors++; }; });
-	});
+	// a setup argument { $name } / { $names } is the uuid(s) of those names, looked up in the page
+	// asAssistant: run each call the way the app's own assistant does (its writer turn and history lane), so its undo
+	// sees them as its own calls
+	const runSteps = (steps, asAssistant = false) => page.evaluate(async ([list, asAssistant]) => {
+		const v1 = window.__tp.test.v1;
+		const H = v1.history;
+		const W = H && H.ASSISTANT_WRITER;
+		// each step is one earlier prompt of the assistant: its lane opens, the call runs in it, it closes as an 'AI: ' step
+		const exec = async (t, a) => {
+			if (!asAssistant) return v1.aiTools.executeAiTool(t, a);
+			H.openHistoryLane(W);
+			try {
+				return await H.writerTurn(W, async () => {
+					const mine = H.enterHistoryLane(W);
+					try { return await v1.aiTools.executeAiTool(t, a, { person: true }); } finally { if (mine) H.leaveHistoryLane(W); }
+				}, { onWait() {}, busy: () => ({ error: 'busy' }) });
+			} finally { await H.writerTurn(W, () => H.closeHistoryLane(W, 'AI: ' + t), { force: true }); }
+		};
+		const group = await new Promise((r) => v1.objectsGroup.subscribe((v) => r(v))());
+		const uuidOf = (n) => { let f = null; group.traverse((o) => { if (!f && o.name === n) f = o.uuid; }); return f; };
+		const fill = (v) => (Array.isArray(v) ? v.map(fill) : v && typeof v === 'object' ? (v.$name ? uuidOf(v.$name) : v.$names ? v.$names.map(uuidOf) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x)]))) : v);
+		const out = [];
+		for (const [t, a] of list) {
+			let r = await exec(t, fill(a));
+			// an ask card: the harness answers it (the timer below), the call is repeated with its id as a model would
+			if (r && r.needsConfirm && r.confirmId) r = await exec(t, { ...fill(a), confirmId: r.confirmId, wait: 10 });
+			out.push(r);
+		}
+		return out;
+	}, [steps, asAssistant]);
+	const setupAnswers = [...await runSteps(build.setup), ...await runSteps(build.extraSetup || [], true)];
+	const setupErrors = setupAnswers.filter((r) => r && typeof r === 'object' && r.error).map((r) => String(r.error).slice(0, 200));
+	if (setupErrors.length) console.log(`SETUP-ERROR ${name}: ${setupErrors.join(' | ')}`);
+	const sets = SET !== 'build';
+	const start = sets ? prepare(await page.evaluate(dumpScene)) : null;
+	await page.evaluate((sets) => {
+		const v1 = window.__tp.test.v1;
+		window.__bench = { calls: [], errors: 0, log: [], modes: [], asks: [] };
+		// one line per call: the tool, its arguments and its error (what local models get wrong, per tool and argument)
+		v1.aiTools.setAiToolObserver((n, args) => {
+			window.__bench.calls.push(n);
+			const line = { t: Date.now(), name: n, args: (() => { try { return JSON.parse(JSON.stringify(args ?? {}).slice(0, 100000)); } catch { return {}; } })() };
+			window.__bench.log.push(line);
+			return (res) => { if (res && typeof res === 'object' && res.error) { window.__bench.errors++; line.error = String(res.error).slice(0, 400); } if (res && typeof res === 'object' && res.needsConfirm) line.asked = true; };
+		});
+		if (!sets) return;
+		// the task sets: note every editor mode seen (Play started?), and answer the person's ask card "This time"
+		// as the person would (Play asks first); every answer is listed in the row
+		// Play is the app's pointer lock state (what its own play tool reads); every change is kept, however short
+		try { window.__bench.unsub = v1.isLocked.subscribe((m) => { if (window.__bench.modes[window.__bench.modes.length - 1] !== m) window.__bench.modes.push(m); }); } catch {}
+		window.__bench.timer = setInterval(() => {
+			try { if (v1.personAsk && v1.personAsk.answerNewestAsk('This time')) window.__bench.asks.push(Date.now()); } catch {}
+		}, 250);
+	}, sets);
 	const busy = () => page.evaluate(() => new Promise((r) => window.__tp.test.v1.aiAssistant.aiBusy.subscribe((v) => r(v))()));
 	const lastSaid = () => page.evaluate(() => new Promise((r) => window.__tp.test.v1.aiAssistant.aiMessages.subscribe((m) => r(String(([...m].reverse().find((x) => x.role === 'assistant') || {}).content || '')))()));
 
 	const t0 = Date.now();
 	let prompts = 0, done = false, timedOut = false;
-	while (prompts < maxPrompts && !done && !timedOut) {
+	if (ORACLE_RUN) {
+		const names = await page.evaluate(() => window.__tp.test.v1.aiTools.getAiTools({ person: true }).map((t) => t.name || (t.function && t.function.name)));
+		const steps = (ORACLE[build.id] || (() => []))(names);
+		const answers = await runSteps(steps, true);
+		answers.forEach((a, i) => console.log(`  oracle ${steps[i][0]}: ${JSON.stringify(a).slice(0, 160)}`));
+		await sleep(1500);
+		done = true;
+	}
+	while (!ORACLE_RUN && prompts < maxPrompts && !done && !timedOut) {
 		const text = prompts === 0 ? build.prompt : 'Continue. When everything is built and checked, reply with the single word DONE.';
 		prompts++;
 		const calls0 = net.calls;
@@ -137,20 +205,37 @@ async function oneBuild(browser, build, run) {
 	}
 	const wall = (Date.now() - t0) / 1000;
 	await Promise.all(pending);
-	const inPage = await page.evaluate(() => { window.__tp.test.v1.aiTools.setAiToolObserver(null); return window.__bench; });
+	const inPage = await page.evaluate(() => { clearInterval(window.__bench.timer); if (window.__bench.unsub) window.__bench.unsub(); window.__tp.test.v1.aiTools.setAiToolObserver(null); return window.__bench; });
 	const dump = await page.evaluate(dumpScene);
 	prepare(dump);
-	const checks = build.check(dump);
+	if (sets) {
+		Object.assign(dump, await page.evaluate(async () => {
+			const v1 = window.__tp.test.v1;
+			const read = (st) => new Promise((r) => { try { st.subscribe((v) => r(v))(); } catch { r(null); } });
+			const sel = await read(v1.selectedObjects);
+			const one = await read(v1.selectedObject);
+			const ids = [...(Array.isArray(sel) ? sel : sel instanceof Set ? [...sel] : []), ...(one ? [one] : [])].map((x) => (x && x.uuid) || x).filter((x) => typeof x === 'string');
+			return { selection: [...new Set(ids)], playing: (await read(v1.isLocked)) === true };
+		}));
+		dump.calls = inPage.log;
+		dump.modesSeen = inPage.modes;
+		dump.offered = offered || [];
+		dump.start = start;
+	}
+	const checks = sets ? build.check(dump, start) : build.check(dump);
+	fs.writeFileSync(path.join(dir, 'calls.jsonl'), inPage.log.map((l) => JSON.stringify(l) + '\n').join(''));
 	await page.screenshot({ path: path.join(dir, 'screen.png') }).catch(() => {});
 	fs.writeFileSync(path.join(dir, 'scene.json'), JSON.stringify(dump, null, 1));
 	const chatErrors = dump.messages.filter((m) => m.role === 'error').length;
 	const row = {
-		set: SET_VERSION, build: build.id, run, label: opt.label || '', no_think: opt['no-think'] || 'off', model: opt.model, preset, app,
+		set: SET_VERSION, set_name: SET, oracle: ORACLE_RUN || undefined, build: build.id, run, label: opt.label || '', no_think: opt['no-think'] || 'off', model: opt.model, preset, app,
 		when: new Date().toISOString(), wall_s: Math.round(wall * 10) / 10, prompts, said_done: done, timed_out: timedOut,
 		model_calls: net.calls, tool_calls: inPage.calls.length, tool_calls_wire: net.toolCalls,
 		tokens_in: net.in + net.cacheRead + net.cacheWrite, tokens_in_cached: net.cacheRead, tokens_out: net.out,
 		errors: { http: net.httpErrors, network: net.failed, tool: inPage.errors, chat: chatErrors },
-		score: checks.filter((c) => c.ok).length, of: checks.length, checks
+		score: checks.filter((c) => c.ok).length, of: checks.length, checks,
+		tool_errors: inPage.log.filter((l) => l.error).map((l) => ({ tool: l.name, keys: Object.keys(l.args || {}).sort().join(','), error: l.error.slice(0, 200) })),
+		asks_answered: inPage.asks ? inPage.asks.length : 0, tools_offered: offered ? offered.length : null, setup_errors: setupErrors.length || undefined
 	};
 	// --price-in / --price-out: your model's price per million tokens (cached input is counted at the full price)
 	if (opt['price-in'] && opt['price-out']) row.cost = Math.round((row.tokens_in * Number(opt['price-in']) + row.tokens_out * Number(opt['price-out'])) / 1e4) / 100;
