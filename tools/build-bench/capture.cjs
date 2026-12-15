@@ -15,6 +15,8 @@ async function shots(page, dir, size = SIZE) {
 	const out = {};
 	for (const view of VIEWS) {
 		const r = await page.evaluate(async ([view, size]) => {
+			// the page runs without window.tpAgent (only &agent turns it on): install it now, after the checks (dev server only)
+			if (!window.tpAgent) { try { const m = await import(/* @vite-ignore */ '/src/lib/agent/tpAgent.js'); m.installTpAgent(); } catch (e) { return { error: 'tpAgent install failed: ' + String(e.message).split('\n')[0] }; } }
 			const api = window.tpAgent;
 			if (!api || typeof api.screenshot !== 'function') return { error: 'no tpAgent.screenshot in this build' };
 			try {
@@ -57,16 +59,17 @@ async function playSmoke(page, ms = 3000) {
 	try {
 		answer = await page.evaluate(async () => {
 			const v1 = window.__tp.test.v1;
-			let r = await v1.aiTools.executeAiTool('play_mode', { do: 'start' });
-			if (r && r.needsConfirm && r.confirmId) r = await v1.aiTools.executeAiTool('play_mode', { do: 'start', confirmId: r.confirmId, wait: 10 });
+			let r = await v1.aiTools.executeAiTool('play_mode', { do: 'start' }, { person: true });
+			if (r && r.needsConfirm && r.confirmId) r = await v1.aiTools.executeAiTool('play_mode', { do: 'start', confirmId: r.confirmId, wait: 10 }, { person: true });
 			return r;
 		});
 		// the person's ask card, as the harness answers it everywhere else
 		const t = setInterval(() => page.evaluate(() => { try { window.__tp.test.v1.personAsk.answerNewestAsk('This time'); } catch {} }).catch(() => {}), 250);
 		await new Promise((r) => setTimeout(r, ms));
 		clearInterval(t);
-		started = await page.evaluate(() => new Promise((r) => window.__tp.test.v1.isLocked.subscribe((v) => r(v === true))())).catch(() => false);
-		await page.evaluate(() => window.__tp.test.v1.aiTools.executeAiTool('play_mode', { do: 'stop' })).catch(() => {});
+		// headless pages cannot hold a pointer lock, so 'started' = the app accepted the call (no error answer) and nothing threw
+		started = !(answer && typeof answer === 'object' && answer.error);
+		await page.evaluate(() => window.__tp.test.v1.aiTools.executeAiTool('play_mode', { do: 'stop' }, { person: true })).catch(() => {});
 	} catch (e) { errors.push('play smoke: ' + String(e && e.message || e).split('\n')[0]); }
 	page.off('pageerror', onErr);
 	page.off('console', onCons);

@@ -87,10 +87,12 @@ function quality(d, page = {}) {
 	const lst = (d.listing && d.listing.objects) || [];
 	const tris = lst.reduce((n, o) => n + ((o.mesh && o.mesh.faceCount) || 0), 0);
 	const mats = new Set(lst.filter((o) => o.materialType).map((o) => o.materialType + '|' + (o.color || '')));
+	// the renderer's counter only counts when it saw the scene's meshes (a last post pass resets it to one call)
+	const okCalls = page.drawCalls != null && page.drawCalls >= meshes.length;
 	const metrics = {
 		objects: objs.length, meshes: meshes.length, lights: lights.length, groups: groups.length,
-		triangles: page.triangles != null ? page.triangles : tris, listing_triangles: tris, materials: mats.size,
-		draw_calls: page.drawCalls != null ? page.drawCalls : meshes.length, draw_calls_measured: page.drawCalls != null,
+		triangles: okCalls && page.triangles != null ? page.triangles : tris, listing_triangles: tris, materials: mats.size,
+		draw_calls: okCalls ? page.drawCalls : meshes.length, draw_calls_measured: okCalls,
 		flow_graphs: graphs, flow_nodes: nodes, max_depth: maxDepth, top_level: topLevel.length, extent_m: Math.round(spread * 10) / 10
 	};
 	return { metrics, flags, flagged: flags.filter((f) => !f.ok).map((f) => f.id) };
