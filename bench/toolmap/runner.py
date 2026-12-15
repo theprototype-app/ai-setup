@@ -51,7 +51,7 @@ def to_oai(t): return {'type': 'function', 'function': {'name': t['name'], 'desc
 
 def run_case(bridge, model, profile, tools, system, case, cases_mod):
     ep, mid, extra = MODELS[model]
-    offered = bridge.offered   # basic = the bridge's own --tools basic list (1.94.x); it answers hidden tools itself
+    offered = bridge.offered   # basic = the bridge's short family list (2.0: --tools compact, the default; the profile id stays 'basic' so older results.jsonl rows still match); it answers hidden tools itself
     names = bridge.names
     offered_names = {t['name'] for t in offered}
     # world reset + setup (harness calls, not the model)
@@ -161,7 +161,7 @@ def main(mm):
             if profile == 'full': b = full
             else:
                 full.close()
-                b = mm.Bridge(link, 'mcpmap-' + model, ['--tools', 'basic'])
+                b = mm.Bridge(link, 'mcpmap-' + model, ['--tools', 'compact'])
                 if not b.wait_joined(): print('bridge never joined'); b.close(); sys.exit(5)
             tools = b.tools(); json.dump(tools, open(os.path.join(out, 'tools-%s.json' % profile), 'w'))
             b.offered = tools; b.names = names
