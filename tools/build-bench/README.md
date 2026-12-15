@@ -47,6 +47,48 @@ node tools/build-bench/summarize.cjs out/v1.99.1
 
 `results.jsonl` holds one line per run; `<build>-r<n>/` holds `result.json`, `scene.json` and `screen.png`.
 
+## Edit and commands sets
+
+Beside the three builds, two sets of short tasks start from one fixed scene (a small room: a table, a chair, a ball,
+four crates, a door with a button and a sign, a lamp grouped from a pole, a shade and a bulb), made through the app's
+own tools before the prompt. They live in [`sets.cjs`](sets.cjs), with their own `SET_VERSION`.
+
+| set | task | what the model is asked for |
+|---|---|---|
+| `edit` | `move` | move the Chair 2 m along +X, nothing else |
+| `edit` | `rename` | rename the red ball to Beach Ball |
+| `edit` | `recolor` | paint all four crates green |
+| `edit` | `logic` | flow nodes on the existing scene: clicking the Button hides the Sign, clicking again shows it |
+| `edit` | `swap` | swap the Lamp's cone shade for a sphere of the same size, in the group, same name |
+| `commands` | `play` | start Play, then stop it |
+| `commands` | `undo` | take back the assistant's last two changes with undo, then read the undo history |
+| `commands` | `photo` | take a picture of the scene, then rename the Sign so it shows it looked |
+| `commands` | `list` | count the crates by reading the scene, write the count on the Sign |
+| `commands` | `select` | select the Chair and the Table in the editor |
+
+Every point is read from the state the run leaves: objects (by uuid, with their world boxes, names and colours),
+graphs, the selection, whether Play ran (watched while the task runs), and the app's own log of the tool calls
+(an undo call that answered without an error, a listing call, a photo call). Every task also checks that nothing
+else changed. The model's words are never scored.
+
+```
+APP_URL=https://localhost:5173/ node tools/build-bench/bench.cjs /path/to/core --set edit \
+  --preset custom --base-url http://192.0.2.10:8000/v1 --model my-model --add-cors 1 --runs 3 --out out/edit-v2.0.0 --label v2.0.0
+```
+
+- Some tools ask the person first (Play does). In these sets the harness answers the ask card "This time", as the
+  person would; `asks_answered` in the row counts them. The build set never answers.
+- `--oracle 1` runs worked steps instead of a model: every task with steps scores full marks on 2.0.0 and 1.99.1,
+  which proves the checks (`logic` has no steps; on 2.0.0 the app's own assistant has no photo tool, so `photo`
+  scores 2 of 3 there).
+- `run-sets.sh` runs both sets on two app versions in one command and prints the tables and the tool errors.
+
+### Tool errors per call
+
+Every run of every set (the build set too) writes `calls.jsonl`: one line per tool call with the tool, the
+arguments and the error it answered with. `errors.cjs <out-dir> ...` groups the failed calls by tool, the argument
+keys sent and the first words of the error, so the tool and argument a model gets wrong most is one table.
+
 ## Connector mode
 
 `connector.cjs` runs the same builds through the app's connector instead of its own assistant, so no API key is
