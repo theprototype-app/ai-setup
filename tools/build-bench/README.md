@@ -68,7 +68,7 @@ own tools before the prompt. They live in [`sets.cjs`](sets.cjs), with their own
 
 Every point is read from the state the run leaves: objects (by uuid, with their world boxes, names and colours),
 graphs, the selection, whether Play ran (watched while the task runs), and the app's own log of the tool calls
-(an undo call that answered without an error, a listing call, a photo call). Every task also checks that nothing
+(an undo call and a photo call that answered without an error). Every task also checks that nothing
 else changed. The model's words are never scored.
 
 ```
@@ -82,6 +82,9 @@ APP_URL=https://localhost:5173/ node tools/build-bench/bench.cjs /path/to/core -
   which proves the checks (`logic` has no steps; on 2.0.0 the app's own assistant has no photo tool, so `photo`
   scores 2 of 3 there).
 - `run-sets.sh` runs both sets on two app versions in one command and prints the tables and the tool errors.
+- `--set village` is a bigger scene (about 50 objects, nested groups, parts that share a name) with 7 tasks, in
+  [`sets-village.cjs`](sets-village.cjs); `--examples <file>` puts worked tool-call examples before the first prompt
+  ([`examples-2.0.0.txt`](examples-2.0.0.txt)).
 
 ### Tool errors per call
 
