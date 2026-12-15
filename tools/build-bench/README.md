@@ -165,3 +165,27 @@ its median time and tokens are not above the other's within the spread, and its 
   and `scene.json` are there for that.
 - The app's default provider settings are used (physics tools off), as a person gets them.
 - The picture is the view the page opened with; a small build is small in it.
+
+## Wave 2: pictures, scene quality, process metrics, rigor
+
+One command runs every set on both app versions with the same seed and settings:
+
+```
+NEW_CORE=/path/core-2.0.0 NEW_URL=https://localhost:5173/ OLD_CORE=/path/core-1.99.1 OLD_URL=https://localhost:5174/ \
+  MODEL_FILE=/path/model.gguf tools/build-bench/wave2.sh out/w2 my-model http://127.0.0.1:8080/v1 --no-think 1
+```
+
+Settings are in the header of [`wave2.sh`](wave2.sh) (`SETS`, `RUNS`, `SEED`, `TEMPERATURE`, `SIDES`, `WRAP`, `RAW_DIR`, `PRICE_REF`).
+
+**Per run, saved next to `scene.json`**
+- `shot-front.png`, `shot-iso.png`, `shot-top.png`: the app's own clean-frame camera (named views framed on the scene's bounds, 800 px), taken after the checks, so the same scene gives the same pictures. The light is the scene's own; the bench never edits the scene it judges. Pictures need a GPU browser: run that step from the remote 4090 slot on the PC (`BUILD_BENCH_REMOTE_ONLY=1`); on a machine without one the row says why instead of a file name.
+- `quality.json` ([`quality.cjs`](quality.cjs), also `node quality.cjs <out-dir>` on saved runs): findings, not scores. `floating` (nothing under it above the ground), `sunk`, `overlap` (separate objects sharing over half the smaller one's volume), `scale` (under 2 cm, over 100 m, or a scene wider than 300 m), `empty-groups`, `naming` (default names, repeated sibling names), `hierarchy` (a flat pile), `logic-valid` (the app's own `validate_scene` and node lint). Plus the counts: objects, triangles, materials, draw calls (the renderer's counter when the build exposes it, else visible meshes). The edit sets start from a fixed room whose own parts count as `floating` (a sign on a wall): read the change against the move task, not against zero.
+- `play_smoke` (`--play-smoke 1`): Play starts, runs 3 s, page errors are read, Play stops. It says the logic loads and runs without a page error; it does not play the game to its goal.
+- `model-calls.jsonl`: start, end, status and tokens of every model call; `calls.jsonl` is the app's tool log.
+- `--raw-dir <dir>`: the raw request and answer of every model call. Keep that directory outside the public repo (requests can hold paths).
+
+**Process metrics** ([`process.cjs`](process.cjs)): pass in every run, refused / wrong tool / retries, calls before the first object, tokens per success, seconds per model call, output tokens per second, peak context, and an API-price equivalent from [`prices.json`](prices.json) (computed from the run's tokens, nothing is spent; the prices are filled in by whoever reports, from the vendor's page, and print `-` until then).
+
+**Rigor**: a logged `--seed` shuffles the task order (the same seed on both app versions), one throw-away warm-up call, `--temperature` put on every request, versions pinned in `run-info.json` and every row (model file size and hash, llama.cpp build from the server's `/props`, app tag and commit, harness commit, node and playwright), tasks tagged easy / medium / hard ([`tags.cjs`](tags.cjs)), median and spread in every table, and a HELD-OUT set ([`heldout.cjs`](heldout.cjs), `--set heldout`): five tasks nobody tunes prompts or examples against. If a prompt or example changes after looking at a held-out result, retire that task and say so. Raw per-cell logs stay with the run, not in the repo.
+
+The optional local vision-model score is not built in: the pictures are saved so one can be run over them later without touching a run.
