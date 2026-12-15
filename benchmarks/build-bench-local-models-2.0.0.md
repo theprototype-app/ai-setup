@@ -46,8 +46,8 @@ low for GLM (it has no off switch). One model at a time; the Mac's other lab mod
 
 ## Reading it
 
-- 2.0.0 is not worse on score overall: equal or better in 5 of 9 cells (Qwen prop, Nemotron logic, Nemotron game, GLM logic, Qwen game), lower in 3 (Qwen logic, GLM game, GLM prop), one tie (Nemotron prop).
-- Nemotron: the clearest gain. Game took 12 model calls and 76 s against 36 calls and 291 s, with the same score; logic scored 6 against 3.
+- Score by median over 9 cells: 2.0.0 higher in 2 (Qwen prop, Nemotron logic), lower in 3 (Qwen logic, GLM game, GLM prop), equal in 4. No overall win or loss on score.
+- Nemotron: the clearest gain on cost. Game took 12 model calls and 76 s against 36 calls and 291 s, with the same score; logic scored 6 against 3.
 - GLM: prop is the one clear loss (4 against 7). With effort low it stops after 4 calls on 2.0.0 where 1.99.1 used 11 and kept going; game and logic are slower and show more tool errors on 2.0.0.
 - Qwen: no clear difference; every cell's range is wider than the gaps. Game runs hit the 36 model-call limit on both builds.
 - Tool errors are higher on 2.0.0 in 5 of 9 cells (mostly game and logic). Three runs per cell is a small sample, so this is a pointer for a closer look at which 2.0 tools these models misuse, not a verdict.
