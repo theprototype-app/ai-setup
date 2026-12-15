@@ -251,4 +251,9 @@ const SETS = {
 };
 Object.assign(ORACLE, VILLAGE.ORACLE);
 
+// the held-out set (heldout.cjs) is added here so bench.cjs finds it like the others; it reuses START and these helpers
+const HELD = require('./heldout.cjs')({ START, SET_VERSION, point, centre, dims, near, byName, byUuid, fmt, othersKept, okCalls, lc });
+SETS.heldout = HELD.heldout;
+Object.assign(ORACLE, HELD.ORACLE);
+
 module.exports = { SETS, ORACLE, prepare };
