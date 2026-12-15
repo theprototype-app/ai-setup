@@ -25,7 +25,7 @@ function readTranscript(file, o = {}) {
 	const part = lines.slice(start, end).filter((l) => !timed || (l.timestamp && Date.parse(l.timestamp) >= t0 && Date.parse(l.timestamp) <= t1));
 	const calls = new Map(); // message.id -> usage
 	const connector = (name) => { const m = /^mcp__(.+?)__(.+)$/.exec(name || ''); return m && m[1].toLowerCase().includes(server) ? m[2] : null; };
-	const tools = [], other = [], toolIds = new Map(), seenUse = new Set();
+	const tools = [], other = [], toolIds = new Map(), seenUse = new Set(), callLog = new Map();
 	const models = new Set(), efforts = new Set();
 	let firstPrompt = null, lastAssistant = null, version = '', sidechain = 0, prompts = 0, lastText = '', lastStop = '';
 	for (const l of part) {
@@ -51,13 +51,13 @@ function readTranscript(file, o = {}) {
 			if (!b || b.type !== 'tool_use' || seenUse.has(b.id)) continue;
 			seenUse.add(b.id);
 			const t = connector(b.name);
-			if (t) { tools.push(t); toolIds.set(b.id, t); } else other.push(b.name);
+			if (t) { tools.push(t); toolIds.set(b.id, t); callLog.set(b.id, { name: t, args: b.input || {} }); } else other.push(b.name);
 		}
 	}
 	let toolErrors = 0;
 	for (const l of part) {
 		if (l.isSidechain || l.type !== 'user' || !l.message || !Array.isArray(l.message.content)) continue;
-		for (const b of l.message.content) if (b && b.type === 'tool_result' && toolIds.has(b.tool_use_id) && (b.is_error || answersError(b.content))) toolErrors++;
+		for (const b of l.message.content) if (b && b.type === 'tool_result' && toolIds.has(b.tool_use_id) && (b.is_error || answersError(b.content))) { toolErrors++; callLog.get(b.tool_use_id).error = 'tool error'; }
 	}
 	const sum = { in: 0, cacheRead: 0, cacheWrite: 0, out: 0 };
 	for (const c of calls.values()) for (const k of Object.keys(sum)) sum[k] += c[k];
@@ -67,7 +67,7 @@ function readTranscript(file, o = {}) {
 		claude_code: version, models: [...models], effort: [...efforts], prompts,
 		model_calls: calls.size, wall_s: Math.round(wall * 10) / 10,
 		tokens_in: sum.in + sum.cacheRead + sum.cacheWrite, tokens_in_fresh: sum.in, tokens_in_cached: sum.cacheRead, tokens_cache_write: sum.cacheWrite, tokens_out: sum.out,
-		tool_calls: tools.length, tool_errors: toolErrors, tools, other_tool_calls: other.length, other_tools: [...new Set(other)],
+		tool_calls: tools.length, calls: [...callLog.values()], tool_errors: toolErrors, tools, other_tool_calls: other.length, other_tools: [...new Set(other)],
 		sub_agent_lines: sidechain, said_done: /\bDONE\b/.test(lastText), last_stop: lastStop
 	};
 }
