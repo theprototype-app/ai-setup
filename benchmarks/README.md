@@ -12,6 +12,8 @@ The Mac bench has two passes:
 [tool test](#tool-test) local models still do clearly better with the full list, so the build and speed
 numbers here remain the reference.
 
+Size of the tool list per request, 1.99.1 vs 2.0.0 (compact list about 19 % smaller, full list about 23 %), counted with Qwen3.8 and Nemotron tokenizers: [tool-list-tokens.md](tool-list-tokens.md).
+
 Claude through the API (build cost, prompt caching, a tool-argument fix that doubled the score):
 see [claude-api-dec2026.md](claude-api-dec2026.md).
 
