@@ -1,0 +1,11 @@
+Examples of tool calls in this app, for reference (they are not the task):
+- Move by an offset: update_objects {"updates":[{"uuid":"<uuid>","move":[2,0,0]}]}
+- Rename and recolour, several objects in one call: update_objects {"updates":[{"uuid":"<a>","name":"New name"},{"uuid":"<b>","color":"#22aa33"}]}
+- Find objects by name; parentUuid says which group a part is in: list_scene {"name":"Door*"}
+- Put an object into a group: update_objects {"updates":[{"uuid":"<part>","parentUuid":"<group uuid>"}]}
+- Replace a part: delete_objects {"uuids":["<old>"]}, then create_objects {"objects":[{"kind":"primitive","primitive":"Sphere","name":"Shade","params":[0.3],"position":[0,1,0]}]}, then update_objects with parentUuid
+- Look up node types before wiring: describe_node_types {"search":"key press"}
+- Flow logic as text: create_flow_nodes {"graph":"<object uuid>","text":"c = onclick\nl = latch\nv = visibility {target: \"<uuid>\"}\nc -> l.toggle\nl -> v.on"}
+- Select for the person: show {"action":"select","select":{"mode":"set","uuids":["<uuid>","<uuid>"]}}
+- Play: play_mode {"do":"start"}, later play_mode {"do":"stop"}; an answer with needsConfirm: call again with its confirmId
+- Undo your own last calls: history {"action":"undo","count":2}; the undo list: history {"action":"list"}

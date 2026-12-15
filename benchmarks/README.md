@@ -14,6 +14,8 @@ numbers here remain the reference.
 
 Size of the tool list per request, 1.99.1 vs 2.0.0 (compact list about 19 % smaller, full list about 23 %), counted with Qwen3.8 and Nemotron tokenizers: [tool-list-tokens.md](tool-list-tokens.md).
 
+Edit and commands tasks (move, rename, recolour, logic on an existing scene, swap a part; Play, undo, photo, count, select) and a bigger village scene, Qwen3.8 27B and Qwen3.6 35B-A3B on a 4090, 2.0.0 vs 1.99.1, with the tool calls local models get wrong: [sets-bench-rtx4090-qwen38-qwen36.md](sets-bench-rtx4090-qwen38-qwen36.md).
+
 Claude through the API (build cost, prompt caching, a tool-argument fix that doubled the score):
 see [claude-api-dec2026.md](claude-api-dec2026.md).
 
