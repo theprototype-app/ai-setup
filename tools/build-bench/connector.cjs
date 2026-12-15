@@ -125,15 +125,25 @@ async function oneBuild(S, build, run) {
 		const left = await emptyScene(S.page);
 		if (left) notes.push(`scene not empty before the build: ${left} object(s) left`);
 		// a setup argument { $name } / { $names } / { $path } / { $paths } is the uuid(s) of those names, looked up in the page (as bench.cjs does)
-		for (const [t, a] of build.setup) {
-			const r = await S.page.evaluate(async ([t, a]) => {
+		// extraSetup (a task's earlier assistant steps, e.g. the mistakes an undo task takes back) runs as the app's own
+		// assistant does: its history lane, one 'AI: ' step per call, so history and undo see them
+		for (const [t, a, asAssistant] of [...build.setup.map(([t, a]) => [t, a, false]), ...(build.extraSetup || []).map(([t, a]) => [t, a, true])]) {
+			const r = await S.page.evaluate(async ([t, a, asAssistant]) => {
 				const v1 = window.__tp.test.v1;
 				const group = await new Promise((res) => v1.objectsGroup.subscribe((v) => res(v))());
 				const uuidOf = (n) => { let f = null; group.traverse((o) => { if (!f && o.name === n) f = o.uuid; }); return f; };
 				const pathOf = (p) => { let o = group; for (const n of String(p).split('/')) o = o && o.children.find((c) => c.name === n); return o ? o.uuid : null; };
 				const fill = (v) => (Array.isArray(v) ? v.map(fill) : v && typeof v === 'object' ? (v.$name ? uuidOf(v.$name) : v.$names ? v.$names.map(uuidOf) : v.$path ? pathOf(v.$path) : v.$paths ? v.$paths.map(pathOf) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x)]))) : v);
-				return v1.aiTools.executeAiTool(t, fill(a)).catch((e) => ({ error: String(e) }));
-			}, [t, a]);
+				if (!asAssistant) return v1.aiTools.executeAiTool(t, fill(a)).catch((e) => ({ error: String(e) }));
+				const H = v1.history, W = H.ASSISTANT_WRITER;
+				H.openHistoryLane(W);
+				try {
+					return await H.writerTurn(W, async () => {
+						const mine = H.enterHistoryLane(W);
+						try { return await v1.aiTools.executeAiTool(t, fill(a), { person: true }); } finally { if (mine) H.leaveHistoryLane(W); }
+					}, { onWait() {}, busy: () => ({ error: 'busy' }) });
+				} finally { await H.writerTurn(W, () => H.closeHistoryLane(W, 'AI: ' + t), { force: true }); }
+			}, [t, a, asAssistant]);
 			if (r && r.error) notes.push('setup ' + t + ': ' + scrub(JSON.stringify(r.error)).slice(0, 200));
 		}
 		await sleep(3000);
