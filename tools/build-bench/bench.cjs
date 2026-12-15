@@ -1,7 +1,12 @@
 #!/usr/bin/env node
 // bench.cjs <core-dir> --model <id> [--preset anthropic|gemini|grok|custom] [--base-url <url>] [--key-file <file>]
 //           [--builds game,logic,prop] [--runs 3] [--out <dir>] [--label <text>] [--no-think 1|system] [--max-prompts 3] [--turn-min 15]
-//           [--price-in <per million tokens> --price-out <per million tokens>] [--set build|edit|commands|village] [--oracle 1] [--examples <file>]
+//           [--price-in <per million tokens> --price-out <per million tokens>]
+// WAVE 2 (rigor + extras): --seed <n> (random task order, logged; default from the clock) --order fixed (keep the listed order)
+//           --warmup 1 (one throw-away call first, default on for custom servers; --warmup 0 off) --temperature <t> (put on every request)
+//           --shots 1 (front/iso/top pictures, default on) --play-smoke 1 (Play 3 s after the checks, errors read) --quality 1 (default on)
+//           --price-ref <name in prices.json> --model-file <gguf/safetensors> [--model-hash-full 1] [--llama-build <text>] [--model-note <text>]
+//           --raw-dir <dir> (raw logs of every model request/answer, kept OUTSIDE the public repo; default off) [--set build|edit|commands|village] [--oracle 1] [--examples <file>]
 // --set edit / commands: the short task sets of sets.cjs on a fixed start scene (default: the build set).
 // --oracle 1: no model; each task runs its worked steps (sets.cjs ORACLE) to prove the checks score full marks.
 // Runs the fixed build set (builds.cjs) through the app's own AI assistant on a dev server of <core-dir>
@@ -15,6 +20,11 @@ const BUILD_SET = require('./builds.cjs');
 const { SETS, ORACLE } = require('./sets.cjs');
 const { prepare } = BUILD_SET;
 const { dumpScene } = require('./scene.cjs');
+const { quality } = require('./quality.cjs');
+const { shots, renderStats, playSmoke } = require('./capture.cjs');
+const { processMetrics } = require('./process.cjs');
+const { pinned } = require('./versions.cjs');
+const { levelOf } = require('./tags.cjs');
 
 const argv = process.argv.slice(2);
 const core = argv[0] && !argv[0].startsWith('--') ? path.resolve(argv.shift()) : null;
@@ -25,9 +35,11 @@ if (!core || !opt.model) { console.error('usage: bench.cjs <core-dir> --model <i
 // --no-think effort-low: for models with no off switch (GLM-5.3): chat_template_kwargs reasoning_effort low (no reasoning block seen);
 // --no-think system: fallback, "/no_think" appended to the system message (not honoured by Qwen3.8 on mlx_lm)
 function noThinkBody(req) {
-	if (!opt['no-think'] || req.method() !== 'POST' || !/\/chat\/completions(\?|$)/.test(req.url())) return null;
+	if ((!opt['no-think'] && opt.temperature == null) || req.method() !== 'POST' || !/\/chat\/completions(\?|$)/.test(req.url())) return null;
 	try {
 		const b = JSON.parse(req.postData() || '');
+		if (opt.temperature != null) b.temperature = Number(opt.temperature);
+		if (!opt['no-think']) return JSON.stringify(b);
 		if (opt['no-think'] === 'system') {
 			const m = (b.messages || []).find((x) => x.role === 'system' && typeof x.content === 'string');
 			if (m) m.content += ' /no_think'; else (b.messages = b.messages || []).unshift({ role: 'system', content: '/no_think' });
@@ -81,6 +93,33 @@ function usageOf(text) {
 	return u;
 }
 
+// wave 2 rigor: a logged seed for the task order, the pinned versions, one price entry for the API-equivalent column
+const SEED = opt.seed != null ? Number(opt.seed) : Date.now() % 1e9;
+const ORDER = opt.order === 'fixed' ? 'fixed' : 'shuffled';
+let PINNED = null;
+const PRICE = (() => { try { const t = JSON.parse(fs.readFileSync(path.join(__dirname, 'prices.json'), 'utf8')); return opt['price-ref'] ? t.models[opt['price-ref']] : null; } catch { return null; } })();
+/** a small seeded shuffle (mulberry32): the same seed gives the same order in every run of a pair */
+function shuffled(list, seed) {
+	let a = seed >>> 0;
+	const rnd = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+	const out = list.slice();
+	for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
+	return out;
+}
+/** one throw-away call so the model is loaded and its caches are warm before the first timed run */
+async function warmUp() {
+	const base = opt['base-url'];
+	if (!base || opt.warmup === '0') return null;
+	const t0 = Date.now();
+	try {
+		const headers = { 'content-type': 'application/json', ...(KEY ? { authorization: 'Bearer ' + KEY } : {}) };
+		const body = { model: opt.model, messages: [{ role: 'user', content: 'Reply with the single word OK.' }], max_tokens: 16, ...(opt.temperature != null ? { temperature: Number(opt.temperature) } : {}), ...(opt['no-think'] && opt['no-think'] !== 'system' && opt['no-think'] !== 'effort-low' ? { chat_template_kwargs: { enable_thinking: false } } : {}) };
+		const r = await fetch(base.replace(/\/$/, '') + '/chat/completions', { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(20 * 60000) });
+		await r.text();
+		return { status: r.status, s: Math.round((Date.now() - t0) / 100) / 10 };
+	} catch (e) { return { error: String(e.message).split('\n')[0] }; }
+}
+
 async function oneBuild(browser, build, run) {
 	const name = `${build.id}-r${run}`;
 	const dir = path.join(outDir, name);
@@ -89,6 +128,8 @@ async function oneBuild(browser, build, run) {
 	const page = A.page;
 	const net = { calls: 0, httpErrors: 0, failed: 0, in: 0, out: 0, cacheRead: 0, cacheWrite: 0, toolCalls: 0, statuses: [] };
 	const pending = [];
+	const starts = new Map();
+	const modelCalls = [];
 	let offered = null;
 	let baseUrl = opt['base-url'] || '';
 	// the key goes on here, outside the page
@@ -116,8 +157,15 @@ async function oneBuild(browser, build, run) {
 		net.calls++;
 		net.statuses.push(res.status());
 		if (res.status() >= 400) net.httpErrors++;
-		pending.push(res.text().then((t) => { const u = usageOf(t); for (const k of ['in', 'out', 'cacheRead', 'cacheWrite', 'toolCalls']) net[k] += u[k]; }).catch(() => {}));
+		const t0 = starts.get(res.request()) || Date.now();
+		pending.push(res.text().then((t) => {
+			const u = usageOf(t); for (const k of ['in', 'out', 'cacheRead', 'cacheWrite', 'toolCalls']) net[k] += u[k];
+			modelCalls.push({ t0, t1: Date.now(), status: res.status(), in: u.in + u.cacheRead + u.cacheWrite, out: u.out });
+			// raw log (opt-in, outside the public repo): request body and answer text of every model call
+			if (opt['raw-dir']) { try { const d = path.join(path.resolve(opt['raw-dir']), (opt.label || 'run') + '-' + name); fs.mkdirSync(d, { recursive: true }); fs.appendFileSync(path.join(d, 'raw.jsonl'), JSON.stringify({ t0, t1: Date.now(), status: res.status(), request: res.request().postData() || '', answer: t }) + '\n'); } catch {} }
+		}).catch(() => {}));
 	});
+	page.on('request', (req) => { if (isModelCall(req)) starts.set(req, Date.now()); });
 	page.on('requestfailed', (req) => { if (isModelCall(req)) net.failed++; });
 
 	baseUrl = await page.evaluate(([p, model, base]) => {
@@ -231,6 +279,14 @@ async function oneBuild(browser, build, run) {
 	await page.screenshot({ path: path.join(dir, 'screen.png') }).catch(() => {});
 	fs.writeFileSync(path.join(dir, 'scene.json'), JSON.stringify(dump, null, 1));
 	const chatErrors = dump.messages.filter((m) => m.role === 'error').length;
+	// wave 2: render counters first (the scene as built), the play smoke next, the three pictures last; none of it can move a score
+	const stats = await renderStats(page);
+	if (stats) fs.writeFileSync(path.join(dir, 'page.json'), JSON.stringify(stats));
+	const smoke = opt['play-smoke'] === '1' && !ORACLE_RUN ? await playSmoke(page) : null;
+	const pics = opt.shots === '0' ? null : await shots(page, dir).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+	const qual = opt.quality === '0' ? null : quality(dump, stats || {});
+	if (qual) fs.writeFileSync(path.join(dir, 'quality.json'), JSON.stringify(qual, null, 1));
+	fs.writeFileSync(path.join(dir, 'model-calls.jsonl'), modelCalls.map((m) => JSON.stringify(m) + '\n').join(''));
 	const row = {
 		set: SET_VERSION, set_name: SET, oracle: ORACLE_RUN || undefined, examples: opt.examples ? path.basename(opt.examples) : undefined, build: build.id, run, label: opt.label || '', no_think: opt['no-think'] || 'off', model: opt.model, preset, app,
 		when: new Date().toISOString(), wall_s: Math.round(wall * 10) / 10, prompts, said_done: done, timed_out: timedOut,
@@ -239,8 +295,12 @@ async function oneBuild(browser, build, run) {
 		errors: { http: net.httpErrors, network: net.failed, tool: inPage.errors, chat: chatErrors },
 		score: checks.filter((c) => c.ok).length, of: checks.length, checks,
 		tool_errors: inPage.log.filter((l) => l.error).map((l) => ({ tool: l.name, keys: Object.keys(l.args || {}).sort().join(','), error: l.error.slice(0, 200) })),
-		asks_answered: inPage.asks ? inPage.asks.length : 0, tools_offered: offered ? offered.length : null, setup_errors: setupErrors.length || undefined
+		asks_answered: inPage.asks ? inPage.asks.length : 0, tools_offered: offered ? offered.length : null, setup_errors: setupErrors.length || undefined,
+		level: levelOf(SET, build.id), heldout: SET === 'heldout' || undefined, seed: SEED, temperature: opt.temperature != null ? Number(opt.temperature) : undefined, order: ORDER,
+		pinned: PINNED, shots: pics ? Object.fromEntries(Object.entries(pics).map(([k, v]) => [k, v.file || v.error])) : undefined,
+		quality: qual ? { ...qual.metrics, flagged: qual.flagged } : undefined, play_smoke: smoke || undefined
 	};
+	row.process = processMetrics(row, inPage.log, modelCalls, PRICE);
 	// --price-in / --price-out: your model's price per million tokens (cached input is counted at the full price)
 	if (opt['price-in'] && opt['price-out']) row.cost = Math.round((row.tokens_in * Number(opt['price-in']) + row.tokens_out * Number(opt['price-out'])) / 1e4) / 100;
 	fs.writeFileSync(path.join(dir, 'result.json'), JSON.stringify(row, null, 1));
@@ -255,10 +315,15 @@ if (require.main === module) (async () => {
 	if (process.env.BUILD_BENCH_REMOTE_ONLY && !process.env.E2E_SLOT_REMOTE) { console.log('LOCAL-SLOT-REFUSED'); process.exit(97); }
 	fs.mkdirSync(outDir, { recursive: true });
 	console.log(`build bench: set v${SET_VERSION}, app ${app.version} (${app.tag}), model ${opt.model}, ${runs} run(s) of ${wanted.join(', ')}`);
+	PINNED = await pinned(opt, __dirname);
+	const warm = await warmUp();
+	fs.writeFileSync(path.join(outDir, 'run-info.json'), JSON.stringify({ when: new Date().toISOString(), set: SET, set_version: SET_VERSION, label: opt.label || '', model: opt.model, seed: SEED, order: ORDER, temperature: opt.temperature != null ? Number(opt.temperature) : null, no_think: opt['no-think'] || 'off', warmup: warm, app, pinned: PINNED, argv: process.argv.slice(2).filter((a, i, all) => !['--key-file','--model-file','--raw-dir'].includes(all[i - 1]) && !/key|model-file|raw-dir/i.test(a)) }, null, 1));
+	console.log(`seed ${SEED} (${ORDER} order), warm-up ${JSON.stringify(warm)}, pinned ${JSON.stringify(PINNED)}`);
 	const browser = await h.launch();
 	let bad = 0;
 	for (let run = 1; run <= runs; run++) {
-		for (const build of BUILDS.filter((b) => wanted.includes(b.id))) {
+		const todo = BUILDS.filter((b) => wanted.includes(b.id));
+		for (const build of ORDER === 'fixed' ? todo : shuffled(todo, SEED + run)) {
 			try { await oneBuild(browser, build, run); } catch (e) { bad++; console.log(`ROW-FAILED ${build.id}-r${run}: ${String(e && e.message ? e.message : e).split('\n')[0]}`); }
 		}
 	}

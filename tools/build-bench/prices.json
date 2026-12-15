@@ -1,0 +1,10 @@
+{
+	"_note": "List prices in USD per million tokens, for the API-price equivalent column (computed from the run's tokens; nothing is spent). Fill in or update from the vendor's pricing page before a report; a null price prints '-'. as_of says the day it was read.",
+	"as_of": null,
+	"models": {
+		"claude-fable-5-2": { "in": null, "out": null, "cache_read": null },
+		"claude-opus-5-5": { "in": null, "out": null, "cache_read": null },
+		"claude-sonnet-5-5": { "in": null, "out": null, "cache_read": null },
+		"claude-haiku-5-5": { "in": null, "out": null, "cache_read": null }
+	}
+}
