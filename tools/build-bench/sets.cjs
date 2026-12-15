@@ -199,10 +199,10 @@ const COMMANDS = [
 		title: 'List and count objects',
 		prompt: 'Look through the objects in the scene and count the crates. Then rename the Sign to "Crates: N" with N the number of crates. Change nothing else. Then reply with the single word DONE.',
 		check(d, s) {
+			// the app's own assistant gets a summary of the scene with every prompt: a listing call is not needed, so
+			// only the count is scored (listing calls are in calls.jsonl)
 			const sign = byUuid(d, byName(s, 'Sign').uuid);
-			const listed = okCalls(d, ['list_scene', 'scene_stats', 'inspect', 'get_scene']);
 			return [
-				point('listed', 'the scene was read (a listing call that answered without an error)', listed.length, `${listed.length} listing call(s) ok`),
 				point('count', 'the Sign is renamed "Crates: 4"', sign && /^crates:\s*4$/i.test(String(sign.name).replace(/"/g, '').trim()), sign ? `Sign now "${sign.name}"` : 'Sign gone'),
 				othersKept(d, s, ['Sign'])
 			];

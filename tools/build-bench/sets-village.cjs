@@ -174,7 +174,6 @@ const TASKS = [
 			const sign = top(s, 'Sign');
 			const now = sign && byUuid(d, sign.uuid);
 			return [
-				point('listed', 'the scene was read (a listing call that answered without an error)', okCalls(d, ['list_scene', 'scene_stats', 'inspect', 'get_scene']).length, `${okCalls(d, ['list_scene', 'scene_stats', 'inspect', 'get_scene']).length} listing call(s) ok`),
 				point('count', 'the Sign is renamed "Trees: 6"', now && /^trees:\s*6$/i.test(String(now.name).replace(/"/g, '').trim()), now ? `Sign now "${now.name}"` : 'gone'),
 				othersKept(d, s, uuids([sign]))
 			];
