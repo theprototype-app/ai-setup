@@ -115,6 +115,10 @@ TP_BENCH_SESSION=... node tools/build-bench/connector.cjs /path/to/core \
   out of every file the script writes. Set it without typing it into a shell history.
 - `--agent-args "--tools ToolSearch"` (the default) leaves Claude Code only its tool search, which it needs to
   load the connector's tools. `--server <text>` names the connector when the folder has more than one.
+- `--set edit|commands|village|heldout --builds <task ids>` runs a few tasks of a task set (sets.cjs) on its fixed start
+  scene. Checks that read the call log use the agent window's transcript; the play and select tasks need the person's
+  tab state and are not scored in this mode. Rows carry `set_name`, `level` and `reference: true` (a Claude-class
+  reference row, never ranked against local models).
 - `--no-join 1` measures time and tokens without a score. `--agent none` runs only the scorer page (a check of
   the setup, expect start scenes and low scores).
 - The connector offers the physics tools whatever the provider setting says (the app's own assistant has them off

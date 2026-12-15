@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // connector.cjs <core-dir> --site <https://...> --agent-dir <folder> [--label <text>] [--model sonnet] [--effort medium]
-//               [--agent-args "<claude arguments>"] [--server <text>] [--builds game,logic,prop] [--runs 3] [--out <dir>]
+//               [--agent-args "<claude arguments>"] [--server <text>] [--set build|edit|commands|village|heldout] [--builds game,logic,prop | task ids of the set] [--runs 3] [--out <dir>]
 //               [--join-min 10] [--max-prompts 3] [--turn-min 15] [--no-join 1] [--agent none]
 // The same fixed build set (builds.cjs), built through the app's CONNECTOR instead of its own assistant:
 //   the agent  = a fresh interactive Claude Code session per build (window.cjs), whose only connector is the app's;
@@ -11,7 +11,16 @@
 // <core-dir> is only used for its browser helpers (tests/e2e/helpers.cjs).
 const fs = require('fs');
 const path = require('path');
-const { SET_VERSION, BUILDS, prepare } = require('./builds.cjs');
+const BUILD_SET = require('./builds.cjs');
+const { SETS, prepare } = require('./sets.cjs');
+const { levelOf } = require('./tags.cjs');
+// --set edit|commands|village|heldout: a short task set of sets.cjs on its fixed start scene (default: the build set);
+// --builds then names the tasks to run (a few per set). Checks that read the call log use the agent window's transcript;
+// play and selection state live in the person's tab, so those two tasks are not scored here.
+const SET = (process.argv.includes('--set') && process.argv[process.argv.indexOf('--set') + 1]) || 'build';
+if (SET !== 'build' && !SETS[SET]) { console.error('unknown --set ' + SET); process.exit(64); }
+const SET_VERSION = SET === 'build' ? BUILD_SET.SET_VERSION : SETS[SET].SET_VERSION;
+const BUILDS = SET === 'build' ? BUILD_SET.BUILDS : SETS[SET].TASKS.map((t) => ({ ...t, setup: SETS[SET].START }));
 const { dumpScene } = require('./scene.cjs');
 const { runWindow } = require('./window.cjs');
 const { readTranscript } = require('./transcript.cjs');
@@ -111,11 +120,34 @@ async function oneBuild(S, build, run) {
 	const dir = path.join(outDir, name);
 	fs.mkdirSync(dir, { recursive: true });
 	const notes = [];
+	let start = null;
 	if (S) {
 		const left = await emptyScene(S.page);
 		if (left) notes.push(`scene not empty before the build: ${left} object(s) left`);
-		for (const [t, a] of build.setup) { const r = await tool(S.page, t, a); if (r && r.error) notes.push('setup ' + t + ': ' + scrub(JSON.stringify(r.error)).slice(0, 200)); }
+		// a setup argument { $name } / { $names } / { $path } / { $paths } is the uuid(s) of those names, looked up in the page (as bench.cjs does)
+		// extraSetup (a task's earlier assistant steps, e.g. the mistakes an undo task takes back) runs as the app's own
+		// assistant does: its history lane, one 'AI: ' step per call, so history and undo see them
+		for (const [t, a, asAssistant] of [...build.setup.map(([t, a]) => [t, a, false]), ...(build.extraSetup || []).map(([t, a]) => [t, a, true])]) {
+			const r = await S.page.evaluate(async ([t, a, asAssistant]) => {
+				const v1 = window.__tp.test.v1;
+				const group = await new Promise((res) => v1.objectsGroup.subscribe((v) => res(v))());
+				const uuidOf = (n) => { let f = null; group.traverse((o) => { if (!f && o.name === n) f = o.uuid; }); return f; };
+				const pathOf = (p) => { let o = group; for (const n of String(p).split('/')) o = o && o.children.find((c) => c.name === n); return o ? o.uuid : null; };
+				const fill = (v) => (Array.isArray(v) ? v.map(fill) : v && typeof v === 'object' ? (v.$name ? uuidOf(v.$name) : v.$names ? v.$names.map(uuidOf) : v.$path ? pathOf(v.$path) : v.$paths ? v.$paths.map(pathOf) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x)]))) : v);
+				if (!asAssistant) return v1.aiTools.executeAiTool(t, fill(a)).catch((e) => ({ error: String(e) }));
+				const H = v1.history, W = H.ASSISTANT_WRITER;
+				H.openHistoryLane(W);
+				try {
+					return await H.writerTurn(W, async () => {
+						const mine = H.enterHistoryLane(W);
+						try { return await v1.aiTools.executeAiTool(t, fill(a), { person: true }); } finally { if (mine) H.leaveHistoryLane(W); }
+					}, { onWait() {}, busy: () => ({ error: 'busy' }) });
+				} finally { await H.writerTurn(W, () => H.closeHistoryLane(W, 'AI: ' + t), { force: true }); }
+			}, [t, a, asAssistant]);
+			if (r && r.error) notes.push('setup ' + t + ': ' + scrub(JSON.stringify(r.error)).slice(0, 200));
+		}
 		await sleep(3000);
+		if (SET !== 'build') start = prepare(await S.page.evaluate(dumpScene));
 	}
 	let win = null, used = null;
 	if (AGENT && opt.agent === 'external') {
@@ -146,13 +178,14 @@ async function oneBuild(S, build, run) {
 		await sleep(4000);
 		dump = await S.page.evaluate(dumpScene);
 		prepare(dump);
-		checks = build.check(dump);
+		if (SET !== 'build') { dump.calls = (used && used.calls) || []; dump.modesSeen = []; dump.offered = []; dump.start = start; dump.selection = []; }
+		checks = SET === 'build' ? build.check(dump) : build.check(dump, start);
 		await S.page.locator('canvas').first().screenshot({ path: path.join(dir, 'screen.png') }).catch(() => {});
 		fs.writeFileSync(path.join(dir, 'scene.json'), scrub(JSON.stringify(dump, null, 1)));
 	}
 	const u = used || {};
 	const row = {
-		set: SET_VERSION, mode: 'connector', prompt_version: PROMPT_VERSION, build: build.id, run, label: opt.label || '', site: opt.site,
+		set: SET_VERSION, set_name: SET, level: levelOf(SET, build.id), mode: 'connector', reference: true, prompt_version: PROMPT_VERSION, build: build.id, run, label: opt.label || '', site: opt.site,
 		model: (u.models || [opt.model || 'sonnet']).join('+'), effort: (u.effort || []).join('+'), claude_code: u.claude_code || '',
 		app: S && S.version ? { version: S.version.version, tag: 'v' + S.version.version, sha: String(S.version.commit || S.version.sha || '').slice(0, 9) } : { version: '', tag: opt.label || '?', sha: '' },
 		when: new Date().toISOString(), wall_s: u.wall_s || 0, prompts: win ? win.prompts : 0, said_done: !!(win && win.said_done), timed_out: !!(win && win.timed_out),
