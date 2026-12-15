@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // bench.cjs <core-dir> --model <id> [--preset anthropic|gemini|grok|custom] [--base-url <url>] [--key-file <file>]
 //           [--builds game,logic,prop] [--runs 3] [--out <dir>] [--label <text>] [--no-think 1|system] [--max-prompts 3] [--turn-min 15]
-//           [--price-in <per million tokens> --price-out <per million tokens>] [--set build|edit|commands] [--oracle 1]
+//           [--price-in <per million tokens> --price-out <per million tokens>] [--set build|edit|commands|village] [--oracle 1] [--examples <file>]
 // --set edit / commands: the short task sets of sets.cjs on a fixed start scene (default: the build set).
 // --oracle 1: no model; each task runs its worked steps (sets.cjs ORACLE) to prove the checks score full marks.
 // Runs the fixed build set (builds.cjs) through the app's own AI assistant on a dev server of <core-dir>
@@ -44,6 +44,8 @@ if (SET !== 'build' && !SETS[SET]) { console.error('unknown --set ' + SET + ' (b
 const SET_VERSION = SET === 'build' ? BUILD_SET.SET_VERSION : SETS[SET].SET_VERSION;
 const BUILDS = SET === 'build' ? BUILD_SET.BUILDS : SETS[SET].TASKS.map((t) => ({ ...t, setup: SETS[SET].START }));
 const ORACLE_RUN = !!opt.oracle;
+// --examples <file>: worked tool-call examples put before the first prompt (the extension runs; the plain sets run without)
+const EXAMPLES = opt.examples ? fs.readFileSync(opt.examples, 'utf8').trim() + '\n\n' : '';
 const wanted = (opt.builds || BUILDS.map((b) => b.id).join(',')).split(',');
 const outDir = path.resolve(opt.out || 'build-bench-out');
 const KEY = (opt['key-file'] ? fs.readFileSync(opt['key-file'], 'utf8') : process.env.BUILD_BENCH_KEY || '').trim();
@@ -144,7 +146,9 @@ async function oneBuild(browser, build, run) {
 		};
 		const group = await new Promise((r) => v1.objectsGroup.subscribe((v) => r(v))());
 		const uuidOf = (n) => { let f = null; group.traverse((o) => { if (!f && o.name === n) f = o.uuid; }); return f; };
-		const fill = (v) => (Array.isArray(v) ? v.map(fill) : v && typeof v === 'object' ? (v.$name ? uuidOf(v.$name) : v.$names ? v.$names.map(uuidOf) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x)]))) : v);
+		// { $path: 'House C/Door' }: a part by its group's name, for parts that share a name
+		const pathOf = (p) => { let o = group; for (const n of String(p).split('/')) { o = o && o.children.find((c) => c.name === n); } return o ? o.uuid : null; };
+		const fill = (v) => (Array.isArray(v) ? v.map(fill) : v && typeof v === 'object' ? (v.$name ? uuidOf(v.$name) : v.$names ? v.$names.map(uuidOf) : v.$path ? pathOf(v.$path) : v.$paths ? v.$paths.map(pathOf) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x)]))) : v);
 		const out = [];
 		for (const [t, a] of list) {
 			let r = await exec(t, fill(a));
@@ -192,7 +196,7 @@ async function oneBuild(browser, build, run) {
 		done = true;
 	}
 	while (!ORACLE_RUN && prompts < maxPrompts && !done && !timedOut) {
-		const text = prompts === 0 ? build.prompt : 'Continue. When everything is built and checked, reply with the single word DONE.';
+		const text = prompts === 0 ? EXAMPLES + build.prompt : 'Continue. When everything is built and checked, reply with the single word DONE.';
 		prompts++;
 		const calls0 = net.calls;
 		await page.evaluate((t) => void window.__tp.test.v1.aiAssistant.runPrompt(t), text);
@@ -228,7 +232,7 @@ async function oneBuild(browser, build, run) {
 	fs.writeFileSync(path.join(dir, 'scene.json'), JSON.stringify(dump, null, 1));
 	const chatErrors = dump.messages.filter((m) => m.role === 'error').length;
 	const row = {
-		set: SET_VERSION, set_name: SET, oracle: ORACLE_RUN || undefined, build: build.id, run, label: opt.label || '', no_think: opt['no-think'] || 'off', model: opt.model, preset, app,
+		set: SET_VERSION, set_name: SET, oracle: ORACLE_RUN || undefined, examples: opt.examples ? path.basename(opt.examples) : undefined, build: build.id, run, label: opt.label || '', no_think: opt['no-think'] || 'off', model: opt.model, preset, app,
 		when: new Date().toISOString(), wall_s: Math.round(wall * 10) / 10, prompts, said_done: done, timed_out: timedOut,
 		model_calls: net.calls, tool_calls: inPage.calls.length, tool_calls_wire: net.toolCalls,
 		tokens_in: net.in + net.cacheRead + net.cacheWrite, tokens_in_cached: net.cacheRead, tokens_out: net.out,

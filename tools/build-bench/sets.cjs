@@ -243,9 +243,12 @@ const ORACLE = {
 	play: () => [['play_mode', { do: 'start' }], ['play_mode', { do: 'stop' }]]
 };
 
+const VILLAGE = require('./sets-village.cjs');
 const SETS = {
 	edit: { SET_VERSION, START, TASKS: EDIT },
-	commands: { SET_VERSION, START, TASKS: COMMANDS }
+	commands: { SET_VERSION, START, TASKS: COMMANDS },
+	village: VILLAGE.village
 };
+Object.assign(ORACLE, VILLAGE.ORACLE);
 
 module.exports = { SETS, ORACLE, prepare };
