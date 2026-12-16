@@ -26,6 +26,9 @@ for set in ${SETS:-edit commands village heldout build}; do
 		port=${url##*:}; port=${port%/}
 		d="$out/$safe-$set-$label"
 		[ -f "$d/done" ] && continue
+		if [ -z "${NO_HEALTH:-}" ] && ! curl -sf -m 10 "${base%/}/models" >/dev/null; then
+			echo "ABORT: model server at $base does not answer /models; no cell started" >&2; exit 3
+		fi
 		echo "== $model $set $label seed $SEED"
 		args=(--preset custom --base-url "$base" --model "$model" --add-cors 1 --set "$set" --turn-min 10 --runs "${RUNS:-3}"
 			--out "$d" --label "$label" --seed "$SEED" --temperature "${TEMPERATURE:-0.3}" --warmup 1 --shots 1 --play-smoke 1
@@ -38,6 +41,9 @@ for set in ${SETS:-edit commands village heldout build}; do
 			eval "$pre -- \"\${cmd[@]}\"" > "$d.log" 2>&1
 		else "${cmd[@]}" > "$d.log" 2>&1; fi
 		echo "   rc=$? rows: $(grep -c '^ROW ' "$d.log")"
+		if [ -z "${NO_HEALTH:-}" ] && ! curl -sf -m 10 "${base%/}/models" >/dev/null; then
+			echo "ABORT: model server down after $set $label; cell NOT marked done (discard $d)" >&2; exit 3
+		fi
 		touch "$d/done"
 		node "$here/summarize.cjs" "$d" > "$d/summary.md" 2>&1; head -3 "$d/summary.md"
 	done
