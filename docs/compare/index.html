@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>1.99.1 vs 2.0.0, side by side | ThePrototype AI setup</title>
+<meta name="description" content="Compare what a local model built on ThePrototype 1.99.1 and 2.0.0: one camera moves both 3D scenes, and a slider flips between the screenshots.">
+<style>
+:root{color-scheme:dark;--bg:#0c1220;--pn:#141c30;--ln:#26324d;--tx:#e6ebf5;--mu:#93a0bd;--ac:#6cb2ff;--ok:#5fd38d;--bad:#ff7a7a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,sans-serif}
+a{color:var(--ac)}header,main{max-width:1180px;margin:0 auto;padding:16px}
+h1{font-size:22px;margin:8px 0}.mu{color:var(--mu)}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0}
+select,button{background:var(--pn);color:var(--tx);border:1px solid var(--ln);border-radius:8px;padding:7px 10px;font:inherit}
+button.on{border-color:var(--ac)}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:760px){.pair{grid-template-columns:1fr}}
+.cell{background:var(--pn);border:1px solid var(--ln);border-radius:12px;overflow:hidden}
+.cell h2{margin:0;padding:10px 12px;font-size:15px;display:flex;justify-content:space-between}
+.view{width:100%;aspect-ratio:4/3;display:block;background:#1b2338;touch-action:none}
+.stats{padding:8px 12px 12px;font-size:13px;color:var(--mu)}
+.stats ul{margin:6px 0 0;padding:0;list-style:none}.ok::before{content:"pass ";color:var(--ok)}.no::before{content:"fail ";color:var(--bad)}
+.slider{position:relative;aspect-ratio:4/3;max-width:640px;margin:0 auto;overflow:hidden;border-radius:12px;border:1px solid var(--ln);background:#1b2338;user-select:none}
+.slider img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.slider .top{clip-path:inset(0 50% 0 0)}
+.slider input{position:absolute;left:0;right:0;bottom:6px;width:100%}
+.tag{position:absolute;top:8px;padding:2px 8px;border-radius:6px;background:#000a;font-size:12px}
+noscript{color:var(--bad)}
+</style></head><body>
+<header><a href="../">AI setup</a> / <a href="../report/">Report</a>
+<h1>1.99.1 vs 2.0.0, side by side</h1>
+<p class="mu">Each pair is the run with the median score for that task. Drag in either 3D view: both cameras move together. No blind vote; the scores sit on the <a href="../report/">report page</a>. The 3D view is a sketch: each object is drawn as a box, ball, cylinder or cone from its size and colour, without rotation, textures or the scene lights. The screenshots below are the real renders.</p></header>
+<main>
+<noscript>This page needs JavaScript for the 3D view.</noscript>
+<div class="bar"><label>Model <select id="model"></select></label><label>Task <select id="task"></select></label>
+<button id="sync" class="on">Cameras linked</button></div>
+<div class="pair">
+ <div class="cell"><h2><span>1.99.1</span><span class="mu" id="s0"></span></h2><canvas class="view" id="c0"></canvas><div class="stats" id="t0"></div></div>
+ <div class="cell"><h2><span>2.0.0</span><span class="mu" id="s1"></span></h2><canvas class="view" id="c1"></canvas><div class="stats" id="t1"></div></div>
+</div>
+<h2>Screenshots</h2>
+<p class="mu">View: <span id="shots"></span> Drag the slider: 1.99.1 on the left, 2.0.0 on the right.</p>
+<div class="slider" id="sl"><img id="iB" alt="2.0.0 screenshot"><img id="iA" class="top" alt="1.99.1 screenshot"><span class="tag" style="left:8px">1.99.1</span><span class="tag" style="right:8px">2.0.0</span><input id="rg" type="range" min="0" max="100" value="50" aria-label="Compare screenshots"></div>
+</main>
+<script type="module" src="compare.js"></script>
+</body></html>
