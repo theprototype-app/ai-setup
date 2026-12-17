@@ -4,6 +4,7 @@ All sets of the [build bench](../tools/build-bench/README.md#wave-2-pictures-sce
 (build, village, edit, commands and the held-out tasks), through the app's own assistant, scored from the scene state.
 500 runs: 25 tasks x 5 runs x 2 apps x 2 models. This follows the 3-run results for
 [the builds](build-bench-rtx4090-qwen38-qwen36.md) and [the edit and commands sets](sets-bench-rtx4090-qwen38-qwen36.md).
+The same sets on a Mac: [wave2-mac-qwen38.md](wave2-mac-qwen38.md).
 
 ## Settings
 
