@@ -193,3 +193,11 @@ Settings are in the header of [`wave2.sh`](wave2.sh) (`SETS`, `RUNS`, `SEED`, `T
 **Rigor**: a logged `--seed` shuffles the task order (the same seed on both app versions), one throw-away warm-up call, `--temperature` put on every request, versions pinned in `run-info.json` and every row (model file size and hash, llama.cpp build from the server's `/props`, app tag and commit, harness commit, node and playwright), tasks tagged easy / medium / hard ([`tags.cjs`](tags.cjs)), median and spread in every table, and a HELD-OUT set ([`heldout.cjs`](heldout.cjs), `--set heldout`): five tasks nobody tunes prompts or examples against. If a prompt or example changes after looking at a held-out result, retire that task and say so. Raw per-cell logs stay with the run, not in the repo.
 
 The optional local vision-model score is not built in: the pictures are saved so one can be run over them later without touching a run.
+
+## The comparison and report pages
+
+`docs/compare/` and `docs/report/` are static. Their data comes from the run folders:
+
+    python3 tools/report/build_compare.py docs "<model label>" <cell prefix> <out folder> ...
+
+`docs/report/reference.json` holds the Claude reference row, copied from its page by hand.

@@ -1,0 +1,68 @@
+{
+ "build/game": {
+  "score": 6,
+  "of": 7,
+  "wall_s": 58,
+  "note": false
+ },
+ "build/logic": {
+  "score": 5,
+  "of": 7,
+  "wall_s": 18,
+  "note": true
+ },
+ "build/prop": {
+  "score": 7,
+  "of": 7,
+  "wall_s": 14,
+  "note": false
+ },
+ "edit/move": {
+  "score": 2,
+  "of": 2,
+  "wall_s": 4,
+  "note": false
+ },
+ "edit/recolor": {
+  "score": 3,
+  "of": 3,
+  "wall_s": 5,
+  "note": false
+ },
+ "edit/swap": {
+  "score": 4,
+  "of": 4,
+  "wall_s": 8,
+  "note": false
+ },
+ "commands/photo": {
+  "score": 3,
+  "of": 3,
+  "wall_s": 6,
+  "note": false
+ },
+ "commands/list": {
+  "score": 2,
+  "of": 2,
+  "wall_s": 4,
+  "note": false
+ },
+ "village/move-house": {
+  "score": 2,
+  "of": 2,
+  "wall_s": 6,
+  "note": false
+ },
+ "village/wheels": {
+  "score": 3,
+  "of": 3,
+  "wall_s": 9,
+  "note": false
+ },
+ "village/count": {
+  "score": 2,
+  "of": 2,
+  "wall_s": 8,
+  "note": false
+ }
+}
