@@ -16,6 +16,8 @@ Size of the tool list per request, 1.99.1 vs 2.0.0 (compact list about 19 % smal
 
 Edit and commands tasks (move, rename, recolour, logic on an existing scene, swap a part; Play, undo, photo, count, select) and a bigger village scene, Qwen3.8 27B and Qwen3.6 35B-A3B on a 4090, 2.0.0 vs 1.99.1, with the tool calls local models get wrong: [sets-bench-rtx4090-qwen38-qwen36.md](sets-bench-rtx4090-qwen38-qwen36.md).
 
+The wave 2 run of all sets on the 4090 (500 runs, 5 per cell, same two models, 2.0.0 vs 1.99.1): [wave2-rtx4090-qwen38-qwen36.md](wave2-rtx4090-qwen38-qwen36.md).
+
 Claude through the API (build cost, prompt caching, a tool-argument fix that doubled the score):
 see [claude-api-dec2026.md](claude-api-dec2026.md).
 
