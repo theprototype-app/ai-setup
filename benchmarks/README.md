@@ -408,6 +408,49 @@ on a quiet card.
 - For the older 1.94 suite the same Q4 file passed 84 % (212 of 252) on the full list at 7 s per task and about
   91k prompt tokens per turn.
 
+### Ternary Bonsai 2.5 27B on the 24 GB card
+
+Ternary Bonsai 2.5 27B (the model measured on the Mac in the Fewer bits section) as GGUF: PTQ1_0 (6.0 GB) and Q2_0
+(7.7 GB), which hold the same ternary weights in two packings, against Qwen3.8 27B UD-Q4_K_M (16.6 GB) as the
+baseline. PTQ1_0 needs PrismML's llama.cpp fork (prebuilt b12303); Q2_0 also runs on stock llama.cpp b12969 (older
+builds load it silently with wrong output). All layers on the card, flash attention on, thinking off, measured
+17 to 18 Dec 2026.
+
+**Speed** (quiet card, `llama-bench`, output tok/s / prompt tok/s):
+
+| model | file | build | 1k | 8k | 32k | time to read 32k | VRAM after load, 32k context |
+|---|---|---|---|---|---|---|---|
+| Bonsai PTQ1_0 | 6.0 GB | fork b12303 | 103 / 3,995 | 96 / 4,023 | 81 / 3,621 | 9.0 s | 10.0 GiB |
+| Bonsai Q2_0 | 7.7 GB | fork b12303 | 79 / 3,367 | 73 / 3,360 | 64 / 3,078 | 10.6 s | 11.0 GiB |
+| Bonsai Q2_0 | 7.7 GB | stock b12969 | 81 / 3,575 | 78 / 3,470 | 67 / 3,079 | 10.6 s | 11.8 GiB |
+| Qwen3.8 27B Q4_K_M | 16.6 GB | fork b12303 | 42 / 3,191 | 40 / 3,151 | 34 / 2,901 | 11.3 s | 20.0 GiB |
+| Qwen3.8 27B Q4_K_M | 16.6 GB | stock b12969 | 47 / 3,346 | 46 / 3,377 | 42 / 2,912 | 11.3 s | 19.4 GiB |
+
+At 131k context the card holds 16.1 GiB (PTQ1_0), 17.4 to 17.9 GiB (Q2_0) and 23.5 GiB (Qwen3.8, with a warning that it
+did not fit). The fork build is a little slower than stock on the same file. **Qwen3.8 27B at Q8_0 (29 GB) does not fit
+the card:** its prompt benchmark did not finish in 40 minutes and a tool-map window generated 0.04 tok/s, so no Q8_0
+row is reported.
+
+**Tool test on the 2.0 tool list.** The same 84 tasks and ported suite as in the Inkling 2 Mini section above, 3 runs
+each, app 2.0.2, temperature 0.6, top_p 0.95, 8 turns. PTQ1_0 only (same weights as Q2_0). The card was **shared with
+other browser tests during the tool map**; no row was re-run on a quiet card. Qwen3.8 ran with a 48k context (the
+first 37 of its rows with 98k, which paged and was slow: their times are left out of the median).
+
+| model | list | pass | partial | fail | tasks passed in all 3 runs | median time per task |
+|---|---|---|---|---|---|---|
+| Bonsai PTQ1_0 | first run | 72 % (181 of 252) | 41 | 30 | 53 of 84 | 3.5 s |
+| Bonsai PTQ1_0 | second run | 70 % (177) | 42 | 33 | 53 of 84 | 3.3 s |
+| Qwen3.8 27B Q4_K_M | first run | 79 % (200) | 27 | 25 | 61 of 84 | 6.8 s |
+| Qwen3.8 27B Q4_K_M | second run | 77 % (193) | 37 | 22 | 58 of 84 | 6.5 s |
+
+- As in the Inkling section, 2.0 has one list of 42 tools (about 24k prompt tokens per turn with this tokenizer), so
+  the two rows per model are repeats of the same test.
+- **At about a third of the size the ternary file keeps most of the score:** 5 to 7 points below Qwen3.8 at about 1.9 times
+  the speed per task. It looped (the same call three times) in 31 of 252 runs, against 18 for Qwen3.8.
+- **Passed by group** (both repeats together, Bonsai / Qwen3.8): scene 81 / 80 of 108, game 82 / 88 of 108, shapes
+  61 / 65 of 66, world 43 / 48 of 54, inspect 43 / 46 of 48, combo 10 / 11 of 12. The gap is in **look** (27 / 38 of 72,
+  where Bonsai never passed the sky, post effect, look preset or material read tasks) and **anim** (11 / 17 of 36).
+
 ## Not yet measured
 
 - Inkling-Small (276B / 12B): the full tool list (too slow without a prompt cache), MXFP4, and the tool test at 4-bit.
