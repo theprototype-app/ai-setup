@@ -12,6 +12,7 @@ Everything here is a template. Hosts, addresses, model ids and key files are pla
 |---|---|
 | a fix for an error message | [troubleshooting.md](troubleshooting.md) |
 | to run a model on your own computer | [local-models/](local-models/) (mac, windows, linux) |
+| to pull, start, check and stop those models with one command | [loaders/](loaders/) |
 | an agent that builds in your scene | [agents/](agents/) (Claude Code, OpenCode, the agent repl) |
 | to talk to the AI and hear it answer (local speech models) | [voice/](voice/) (Mac: scripts and profiles; Linux PC: described) |
 | a cloud model for the assistant (Gemini, Groq, Claude): what works, how fast | [hosted/](hosted/) (tested 8 Dec 2026) |
