@@ -362,6 +362,52 @@ operating system's file cache.
   (every 500 ms during speed runs, once after each server load). It counts the whole card, including the
   roughly 0.4–1 GiB the desktop already used.
 
+### Inkling 2 Mini on the 24 GB card
+
+Inkling 2 Mini (Thinking Machines, Apache-2.0, 26.4B parameters, 3.4B active) from the official weights, as
+unsloth's GGUF files: UD-Q4_K_M (16.6 GB) and UD-Q8_K_XL (22.9 GB). Stock llama.cpp b12969 (Windows CUDA 13.5 for
+speed, WSL CUDA 12.8 for the tool map), flash attention on, reasoning effort set to "none". Measured 8 to 18 Dec 2026.
+The Mac numbers for the same model are in the Inkling 2 Mini section above.
+
+**Speed** (quiet card, `llama-bench`, output tok/s / prompt tok/s):
+
+| variant | placement | 1k | 8k | 32k | time to read 32k | VRAM peak |
+|---|---|---|---|---|---|---|
+| UD-Q4_K_M | all on the card | 96 / 4,023 | 100 / 3,511 | 84 / 2,845 | 11.5 s | 18.8 GiB |
+| UD-Q8_K_XL | all on the card | 72 / 3,241 | 71 / 2,755 | 66 / 2,411 | 13.6 s | 23.5 GiB (llama.cpp warned it did not fit) |
+| UD-Q8_K_XL | experts of 8 layers on the CPU (`--n-cpu-moe 8`) | 44 / 1,031 | 45 / 952 | 42 / 897 | 36.5 s | 21.5 GiB |
+
+VRAM in use after the server loaded, per context size (GiB): Q4 17.8 / 18.8 / 19.8 / 22.0 at 8k / 32k / 64k / 131k;
+Q8 with 8 CPU layers 21.1 / 21.9 / 22.5 / 22.7 (warning at 131k); Q8 all on the card 23.0 to 23.5 with warnings at every size.
+The Q8 file only just fits, so any other GPU program makes it page into system memory and generation falls from
+about 40 to under 1 tok/s. The tool map below ran Q8 with 12 CPU layers and a 48k context for that reason (it never
+needs more than about 32k).
+
+**Tool test on the 2.0 tool list.** The same 84 tasks as in the Tool test section, 3 runs each (252 per cell), app
+2.0.2, temperature 0.6, top_p 0.95, 8 turns, one server at a time. The tasks were ported to the 2.0 tool names
+(`bench/toolmap/cases.py`: a task now names a tool and, where the tool has actions, the action, for example
+`set_look` with `material`), so these scores are from the ported suite and are not directly comparable with the
+1.94 rows. The card was **shared with other browser tests during the tool map**; no row timed out, so none was re-run
+on a quiet card.
+
+| variant | pass | partial | fail | tasks passed in all 3 runs | median time per task |
+|---|---|---|---|---|---|
+| UD-Q4_K_M, first run of the list | 82 % (206 of 252) | 19 | 27 | 65 of 84 | 6.2 s |
+| UD-Q4_K_M, second run of the list | 81 % (205) | 17 | 30 | 64 of 84 | 5.8 s |
+| UD-Q8_K_XL, first run of the list | 81 % (205) | 22 | 25 | 64 of 84 | 16.7 s |
+| UD-Q8_K_XL, second run of the list | 83 % (209) | 15 | 28 | 65 of 84 | 16.7 s |
+
+- **There is one list now.** On 2.0 the connector offers 42 tools (about 31k prompt tokens per turn, against about
+  91k for the 1.94 list), and the "basic" list is the same 42 tools, so the two rows per variant are two repeats of
+  the same test. Their gap (1 to 2 points) is the run-to-run spread.
+- **Q8 bought nothing.** Q4 and Q8 are within 2 points, and Q8 is 2.7 times slower per task on this card.
+- **Passed by group** (both repeats together, Q4 / Q8): scene 80 / 78 of 108, shapes 60 / 60 of 66, look 59 / 60 of 72,
+  game 85 / 88 of 108, anim 23 / 22 of 36, world 49 / 51 of 54, inspect 43 / 44 of 48, combo 12 / 11 of 12.
+- **Never passed, in any of 12 runs:** align, create-pivot, simplify, loft, shader, uv-tile, simulate, behaviour and
+  play-clip (the model used a nearby tool: update objects for align, a tube for a loft, or looped on the node types).
+- For the older 1.94 suite the same Q4 file passed 84 % (212 of 252) on the full list at 7 s per task and about
+  91k prompt tokens per turn.
+
 ## Not yet measured
 
 - Inkling-Small (276B / 12B): the full tool list (too slow without a prompt cache), MXFP4, and the tool test at 4-bit.
