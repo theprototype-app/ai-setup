@@ -497,6 +497,27 @@ during the tool map**; no row was re-run on a quiet card.
 - **Passed by group** (both repeats together, Nemotron IQ4_XS / Arete / Qwen3.8): scene 42 / 77 / 80 of 108, game
   46 / 86 / 87 of 108, shapes 29 / 64 / 65 of 66, look 8 / 36 / 34 of 72, inspect 17 / 45 / 45 of 48.
 
+### Qwen3 4B Instruct 2507 on the 24 GB card
+
+A small model for comparison: Qwen3 4B Instruct 2507 at Q4_K_M (2.5 GB, Apache-2.0), stock llama.cpp b12969, all layers
+on the card, flash attention on, thinking off, 48k context. It uses about 3 GB, so sharing the card with browser tests
+did not slow it. Same 84 tasks and ported suite as the Inkling 2 Mini section, 3 runs each, app 2.0.2, temperature 0.6,
+top_p 0.95, 8 turns, 18 Dec 2026. The card was **shared with other browser tests during the tool map**; no row was
+re-run on a quiet card. Speed was not measured for this model.
+
+| model | list | pass | partial | fail | tasks passed in all 3 runs | median time per task |
+|---|---|---|---|---|---|---|
+| Qwen3 4B Instruct 2507 Q4_K_M | first run | 49 % (123 of 252) | 46 | 83 | 35 of 84 | 2.5 s |
+| Qwen3 4B Instruct 2507 Q4_K_M | second run | 48 % (120) | 49 | 83 | 35 of 84 | 2.5 s |
+
+- **Half of the tasks, in a quarter of the time.** Against Qwen3.8 27B (77 to 79 %, about 6.5 s a task) the 4B model
+  passes about 30 points fewer tasks. It looped (the same call three times) in 35 of 252 runs.
+- **Passed by group** (both repeats together): combo 11 of 12, game 71 of 108, world 40 of 54, scene 54 of 108,
+  inspect 32 of 48, anim 7 of 36, shapes 16 of 66, look 12 of 72. Making shapes with the generators and changing the
+  look (sky, post effects, materials) are the weak groups. 34 of the 84 tasks were never passed.
+- The older comparison of a "compact" tool list against the full one (1.95) no longer applies: from 2.0 the default
+  list is the compact one, and the full list is the same 42 tools.
+
 ## Not yet measured
 
 - Inkling-Small (276B / 12B): the full tool list (too slow without a prompt cache), MXFP4, and the tool test at 4-bit.
