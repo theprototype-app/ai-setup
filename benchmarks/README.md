@@ -451,6 +451,52 @@ first 37 of its rows with 98k, which paged and was slow: their times are left ou
   61 / 65 of 66, world 43 / 48 of 54, inspect 43 / 46 of 48, combo 10 / 11 of 12. The gap is in **look** (27 / 38 of 72,
   where Bonsai never passed the sky, post effect, look preset or material read tasks) and **anim** (11 / 17 of 36).
 
+### Nemotron 3.5 Lightning 30B-A3B and Arete 27B on the 24 GB card
+
+Two more models on the same card, same runtime (stock llama.cpp b12969, flash attention on, thinking off), with
+Qwen3.8 27B Q4_K_M re-measured on the same build as the baseline. Nemotron 3.5 Lightning (NVIDIA, OpenMDW-1.1,
+30B total / 3B active mixture of experts) from bartowski's GGUF files, IQ4_XS (18.9 GB) and Q4_K_M (25.5 GB, which
+does not fit: the experts of 10 layers run on the CPU, `--n-cpu-moe 10`). Arete 27B (NousResearch, Apache-2.0),
+Q4_K_M (17.2 GB). Measured 7 to 18 Dec 2026.
+
+**Speed** (quiet card, `llama-bench`, output tok/s / prompt tok/s):
+
+| model | 1k | 8k | 32k | time to read 32k | VRAM after load, 98k context |
+|---|---|---|---|---|---|
+| Nemotron 3.5 Lightning IQ4_XS | 231 / 10,123 | 219 / 10,508 | 210 / 9,765 | 3.4 s | 18.9 GiB |
+| Nemotron 3.5 Lightning Q4_K_M, 10 CPU layers | 115 / 1,283 | 117 / 1,395 | 115 / 1,431 | 22.9 s | 22.4 GiB |
+| Arete 27B Q4_K_M | 41 / 3,141 | 40 / 3,041 | 37 / 2,698 | 12.1 s | 23.0 GiB |
+| Qwen3.8 27B Q4_K_M (baseline) | 47 / 3,346 | 46 / 3,377 | 42 / 2,912 | 11.3 s | 19.4 GiB at 32k |
+
+Peak memory during the speed runs was not sampled for these three (the memory logger wrote nothing), so only the
+reading after load is given. **Arete 27B at Q6_K (23.6 GB) did not fit** with a 98k context under 23.2 GiB, the
+limit used here, at any of the five layer counts tried, so it has no row.
+
+**Tool test on the 2.0 tool list.** The same 84 tasks and ported suite as the Inkling 2 Mini section, 3 runs each,
+app 2.0.2, temperature 0.6, top_p 0.95, 8 turns, 48k context. The card was **shared with other browser tests
+during the tool map**; no row was re-run on a quiet card.
+
+| model | list | pass | partial | fail | tasks passed in all 3 runs | median time per task |
+|---|---|---|---|---|---|---|
+| Nemotron 3.5 Lightning IQ4_XS | first run | 36 % (90 of 252) | 50 | 112 | 19 of 84 | 2.2 s |
+| Nemotron 3.5 Lightning IQ4_XS | second run | 38 % (96) | 48 | 108 | 21 of 84 | 2.3 s |
+| Nemotron 3.5 Lightning Q4_K_M | first run | 37 % (94) | 36 | 122 | 24 of 84 | 5.0 s |
+| Nemotron 3.5 Lightning Q4_K_M | second run | 34 % (85) | 42 | 125 | 17 of 84 | 4.8 s |
+| Arete 27B Q4_K_M | first run | 77 % (193) | 30 | 29 | 57 of 84 | 6.5 s |
+| Arete 27B Q4_K_M | second run | 77 % (194) | 34 | 24 | 60 of 84 | 6.7 s |
+| Qwen3.8 27B Q4_K_M | first run | 77 % (195) | 29 | 28 | 59 of 84 | 6.4 s |
+| Qwen3.8 27B Q4_K_M | second run | 77 % (194) | 29 | 29 | 58 of 84 | 6.2 s |
+
+- **Arete 27B matches Qwen3.8 27B** on the tool test (77 % each, same weak tasks: align, duplicate, sky, shader, post
+  effects, pivots) at slightly lower speed (41 against 47 tok/s).
+- **Nemotron 3.5 Lightning is the fastest model here and the worst at the tool test.** Most of its failures are a
+  wrong tool (158 of its 318 non-passes at IQ4_XS), and on some tasks it answered a question about the scene from its own
+  guess without calling a tool at all. It never passed 36 of the 84 tasks at IQ4_XS, including plain reads such as
+  listing the scene. The two quants score alike, so the quant is not the cause. It was run with thinking off; a
+  run with its default reasoning on was not made.
+- **Passed by group** (both repeats together, Nemotron IQ4_XS / Arete / Qwen3.8): scene 42 / 77 / 80 of 108, game
+  46 / 86 / 87 of 108, shapes 29 / 64 / 65 of 66, look 8 / 36 / 34 of 72, inspect 17 / 45 / 45 of 48.
+
 ## Not yet measured
 
 - Inkling-Small (276B / 12B): the full tool list (too slow without a prompt cache), MXFP4, and the tool test at 4-bit.
