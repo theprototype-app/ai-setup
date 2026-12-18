@@ -109,8 +109,8 @@ def run_case(bridge, model, profile, tools, system, case, cases_mod):
         try: return bridge.call(tool, a)[0]
         except Exception: return ''
     w = cases_mod.W(lscene(), wcall)
-    target_ok = [c for c in calls if c['tool'] in case['tools'] and not c['err']]
-    target_any = [c for c in calls if c['tool'] in case['tools']]
+    target_ok = [c for c in calls if any(cases_mod.hit(c, s) for s in case['tools']) and not c['err']]
+    target_any = [c for c in calls if any(cases_mod.hit(c, s) for s in case['tools'])]
     chk = None
     try: chk = bool(case['check'](w, calls)) if case['check'] else bool(target_ok)
     except Exception as e: chk = False; flags.add('check-exc')
@@ -133,6 +133,23 @@ def main(mm):
     out = os.path.abspath(mm.OUT); os.makedirs(out, exist_ok=True)
     resf = os.path.join(out, 'results.jsonl')
     if sub == 'report': return report(out)
+    if sub == 'dry':   # no model: every case's setup and check calls must be accepted by the bridge
+        b = mm.Bridge(mm.read_link(), 'mcpmap-dry'); bad = 0
+        if not b.wait_joined(): print('bridge never joined'); sys.exit(5)
+        for case in cm.CASES:
+            clear(b); errs = []
+            def call(tool, a):
+                t, err, _ = b.call(tool, a)
+                if err or '"error"' in t[:200]: errs.append('%s: %s' % (tool, t[:160]))
+                return t
+            for tool, a in case['setup']: call(tool, a)
+            try: objs = json.loads(b.call('list_scene', {})[0]).get('objects', [])
+            except ValueError: objs = []
+            try: case['check'] and case['check'](cm.W(objs, lambda t, a: call(t, a)), [])
+            except KeyError: pass   # the object the model would have made
+            except Exception as e: errs.append('check: %r' % e)
+            if errs: bad += 1; print('DRY-FAIL', case['id'], errs[:3], flush=True)
+        print('DRY-DONE cases=%d bad=%d' % (len(cm.CASES), bad)); b.close(); return
     profiles = {'both': ['basic', 'full']}.get(mm.arg('--profile', 'full'), [mm.arg('--profile', 'full')])
     groups = mm.arg('--groups', ','.join(cm.GROUPS)).split(','); runs = int(mm.arg('--runs', '3'))
     only = mm.arg('--cases'); only = set(only.split(',')) if only else None
