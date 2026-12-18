@@ -1,0 +1,368 @@
+{
+ "models": {
+  "qwen3.8-27b": {
+   "title": "Qwen3.8 27B",
+   "default": "UD-Q4_K_M",
+   "variants": {
+    "UD-Q4_K_M": {
+     "runtime": "llama-cpp",
+     "repo": "unsloth/Qwen3.8-27B-GGUF",
+     "files": [
+      "*-UD-Q4_K_M.gguf"
+     ],
+     "size_gb": 16.6
+    },
+    "Q8_0": {
+     "runtime": "llama-cpp",
+     "repo": "unsloth/Qwen3.8-27B-GGUF",
+     "files": [
+      "*-Q8_0.gguf"
+     ],
+     "size_gb": 29.0
+    },
+    "mlx-4bit": {
+     "runtime": "mlx-lm",
+     "repo": "mlx-community/Qwen3.8-27B-4bit",
+     "files": [
+      "*"
+     ],
+     "size_gb": 15
+    },
+    "mlx-8bit": {
+     "runtime": "mlx-lm",
+     "repo": "mlx-community/Qwen3.8-27B-8bit",
+     "files": [
+      "*"
+     ]
+    }
+   },
+   "notes": [
+    "The pick for a 24-32 GB machine in the [benchmarks](../../benchmarks/): use it with thinking **off**.",
+    "On a 24 GB card the context passed the memory check up to 64k (`--ctx 65536`)."
+   ]
+  },
+  "qwen3.6-35b-a3b": {
+   "title": "Qwen3.6 35B-A3B",
+   "variants": {
+    "UD-Q4_K_M": {
+     "runtime": "llama-cpp",
+     "repo": "unsloth/Qwen3.6-35B-A3B-GGUF",
+     "files": [
+      "*-UD-Q4_K_M.gguf"
+     ],
+     "size_gb": 22.1
+    }
+   },
+   "notes": [
+    "The faster pick in the [benchmarks](../../benchmarks/): use it with thinking **on**.",
+    "The file nearly fills a 24 GB card."
+   ]
+  },
+  "qwen4-35b-a3b": {
+   "title": "Qwen4 35B-A3B",
+   "default": "UD-Q4_K_M",
+   "variants": {
+    "UD-Q4_K_M": {
+     "runtime": "llama-cpp",
+     "repo": "unsloth/Qwen4-35B-A3B-GGUF",
+     "files": [
+      "UD-Q4_K_M/*.gguf"
+     ],
+     "size_gb": 35.2
+    },
+    "IQ1_M": {
+     "runtime": "llama-cpp",
+     "repo": "bartowski/Qwen4-35B-A3B-GGUF",
+     "files": [
+      "*-IQ1_M.gguf"
+     ],
+     "size_gb": 21.8
+    },
+    "mlx-4bit": {
+     "runtime": "mlx-lm",
+     "repo": "mlx-community/Qwen4-35B-A3B-4bit",
+     "files": [
+      "*"
+     ],
+     "server_env": "AI_MODEL_MLX_SERVER_QWEN4"
+    }
+   },
+   "notes": [
+    "UD-Q4_K_M (35.2 GB, two files) does not fit a 24 GB card: keep the experts of the first layers on the CPU, `ai-model qwen4-35b-a3b start -- -ncmoe 6` (6 was the fastest setting that still loaded on an RTX 4090).",
+    "mlx-4bit needed an mlx-lm build with Qwen4 support when it was measured (not in a release then): install that build in its own venv and set `AI_MODEL_MLX_SERVER_QWEN4` to its `mlx_lm.server`."
+   ]
+  },
+  "gemma-4-26b-a4b": {
+   "title": "Gemma 4 26B-A4B",
+   "variants": {
+    "UD-Q4_K_M": {
+     "runtime": "llama-cpp",
+     "repo": "unsloth/gemma-4-26B-A4B-it-GGUF",
+     "files": [
+      "*-UD-Q4_K_M.gguf"
+     ],
+     "size_gb": 16.9
+    }
+   },
+   "notes": [
+    "Fast and stays on a 24 GB card up to 128k of context, but it scored 1 of 5 on the scene build."
+   ]
+  },
+  "devstral-small-2-24b": {
+   "title": "Devstral Small 2 24B",
+   "variants": {
+    "Q4_K_M": {
+     "runtime": "llama-cpp",
+     "repo": "unsloth/Devstral-Small-2-24B-Instruct-2512-GGUF",
+     "files": [
+      "*-Q4_K_M.gguf"
+     ],
+     "size_gb": 14.3
+    }
+   },
+   "notes": []
+  },
+  "bonsai-2.5-27b": {
+   "title": "Ternary Bonsai 2.5 27B",
+   "default": "Q2_0",
+   "variants": {
+    "Q2_0": {
+     "runtime": "llama-cpp",
+     "repo": "prism-ml/Ternary-Bonsai-2.5-27B-GGUF",
+     "files": [
+      "*-Q2_0.gguf"
+     ],
+     "size_gb": 7.7
+    },
+    "PTQ1_0": {
+     "runtime": "llama-cpp-prism",
+     "repo": "prism-ml/Ternary-Bonsai-2.5-27B-GGUF",
+     "files": [
+      "*PTQ1_0*.gguf"
+     ],
+     "size_gb": 6.0
+    },
+    "mlx-2bit": {
+     "runtime": "mlx-lm",
+     "repo": "prism-ml/Ternary-Bonsai-2.5-27B-mlx-2bit",
+     "files": [
+      "*"
+     ],
+     "server_env": "AI_MODEL_MLX_SERVER_BONSAI"
+    }
+   },
+   "notes": [
+    "All packings hold the same ternary weights; they differ in file size and in which runtime reads them.",
+    "**Q2_0** runs on stock llama.cpp, build b11556 or newer. An older build loads the file without an error and writes wrong output.",
+    "**PTQ1_0** (the smallest file) needs [PrismML's llama.cpp fork](https://github.com/PrismML-Eng/llama.cpp): set `AI_MODEL_LLAMA_SERVER_PRISM` to its `llama-server`.",
+    "**mlx-2bit** was run in its own mlx-lm venv: set `AI_MODEL_MLX_SERVER_BONSAI` if your default mlx-lm does not load it.",
+    "Reasoning is on by default; the bench numbers were taken with thinking off."
+   ]
+  },
+  "inkling-2-mini": {
+   "title": "Inkling 2 Mini",
+   "default": "UD-Q4_K_M",
+   "variants": {
+    "UD-Q4_K_M": {
+     "runtime": "llama-cpp",
+     "repo": "unsloth/Inkling-2-Mini-GGUF",
+     "files": [
+      "*-UD-Q4_K_M.gguf"
+     ],
+     "size_gb": 16.6
+    },
+    "UD-Q8_K_XL": {
+     "runtime": "llama-cpp",
+     "repo": "unsloth/Inkling-2-Mini-GGUF",
+     "files": [
+      "*-UD-Q8_K_XL.gguf"
+     ],
+     "size_gb": 22.9
+    }
+   },
+   "notes": []
+  },
+  "inkling-2-small": {
+   "title": "Inkling 2 Small",
+   "default": "IQ1_S",
+   "variants": {
+    "IQ1_S": {
+     "runtime": "llama-cpp",
+     "repo": "unsloth/Inkling-2-Small-GGUF",
+     "files": [
+      "*IQ1_S*.gguf"
+     ]
+    },
+    "IQ1_M": {
+     "runtime": "llama-cpp",
+     "repo": "unsloth/Inkling-2-Small-GGUF",
+     "files": [
+      "*-IQ1_M.gguf"
+     ]
+    },
+    "IQ2_XXS": {
+     "runtime": "llama-cpp",
+     "repo": "unsloth/Inkling-2-Small-GGUF",
+     "files": [
+      "*IQ2_XXS*.gguf"
+     ]
+    },
+    "Q2_K_XL": {
+     "runtime": "llama-cpp",
+     "repo": "unsloth/Inkling-2-Small-GGUF",
+     "files": [
+      "*Q2_K_XL*.gguf"
+     ]
+    }
+   },
+   "notes": [
+    "A very large model even at 1-2 bits: check the file sizes on the model page before `pull`; the loader does not know them, so its disk check only looks at the space free now."
+   ]
+  },
+  "inkling-small": {
+   "title": "Inkling-Small (MLX)",
+   "default": "mlx-2bit",
+   "variants": {
+    "mlx-2bit": {
+     "runtime": "inkling-mlx",
+     "repo": "mlx-community/Inkling-Small-mlx-2bit",
+     "files": [
+      "*"
+     ]
+    },
+    "mlx-mxfp4": {
+     "runtime": "inkling-mlx",
+     "repo": "mlx-community/Inkling-Small-mxfp4",
+     "files": [
+      "*"
+     ]
+    }
+   },
+   "notes": [
+    "mlx-lm cannot load this model. The model repository ships its own loader (`inkling_mlx/`); `ai-model` starts [inkling_openai_server.py](../inkling_openai_server.py), a thin OpenAI-compatible server around it.",
+    "Needs a Python with `mlx`, `mlx-lm` and `transformers`: set `AI_MODEL_INKLING_PYTHON`.",
+    "Limits of the thin server: greedy decoding (temperature is ignored), text only, one request at a time, and tool calls come back as plain text. That is enough for a chat and a speed check, **not** for an agent that builds a scene.",
+    "`--ctx N` makes the server refuse a prompt plus reply above N tokens.",
+    "Not yet run on a Mac by us: the HTTP layer is tested, the model path is not."
+   ]
+  },
+  "nemotron-3.5-lightning-30b-a3b": {
+   "title": "NVIDIA Nemotron 3.5 Lightning 30B-A3B",
+   "default": "IQ4_XS",
+   "variants": {
+    "IQ4_XS": {
+     "runtime": "llama-cpp",
+     "repo": "bartowski/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF",
+     "files": [
+      "*-IQ4_XS.gguf"
+     ],
+     "size_gb": 18.9
+    },
+    "Q4_K_M": {
+     "runtime": "llama-cpp",
+     "repo": "bartowski/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF",
+     "files": [
+      "*-Q4_K_M.gguf"
+     ],
+     "size_gb": 25.5
+    }
+   },
+   "notes": [
+    "Q4_K_M (25.5 GB) is larger than a 24 GB card; IQ4_XS fits."
+   ]
+  },
+  "nemotron-3.5-super-vl-120b": {
+   "title": "NVIDIA Nemotron 3.5 Super VL 120B-A12B",
+   "variants": {
+    "Q8_0": {
+     "runtime": "llama-cpp",
+     "repo": "unsloth/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-GGUF",
+     "files": [
+      "Q8_0/*.gguf"
+     ],
+     "size_gb": 131.6
+    }
+   },
+   "notes": [
+    "132 GB in four files: a large-memory machine only."
+   ]
+  },
+  "arete-27b": {
+   "title": "Nous Research Arete 27B",
+   "default": "Q4_K_M",
+   "variants": {
+    "Q4_K_M": {
+     "runtime": "llama-cpp",
+     "repo": "bartowski/NousResearch_Arete-27B-GGUF",
+     "files": [
+      "*-Q4_K_M.gguf"
+     ],
+     "size_gb": 17.2
+    },
+    "Q6_K": {
+     "runtime": "llama-cpp",
+     "repo": "bartowski/NousResearch_Arete-27B-GGUF",
+     "files": [
+      "*-Q6_K.gguf"
+     ],
+     "size_gb": 23.6
+    }
+   },
+   "notes": []
+  },
+  "glm-5.3-flash": {
+   "title": "GLM-5.3-Flash",
+   "variants": {
+    "UD-IQ4_XS": {
+     "runtime": "llama-cpp",
+     "repo": "unsloth/GLM-5.3-Flash-GGUF",
+     "files": [
+      "UD-IQ4_XS/*.gguf"
+     ],
+     "size_gb": 156.8
+    }
+   },
+   "notes": [
+    "157 GB in five files: a large-memory machine only."
+   ]
+  },
+  "mimo-v2.6-flash": {
+   "title": "MiMo V2.6 Flash",
+   "variants": {
+    "mlx-mxfp4-q8": {
+     "runtime": "mlx-lm",
+     "repo": "mlx-community/MiMo-V2.6-Flash-RL-mxfp4-q8",
+     "files": [
+      "*"
+     ]
+    }
+   },
+   "notes": []
+  },
+  "qwen3-0.6b": {
+   "title": "Qwen3 0.6B (test model)",
+   "default": "Q4_K_M",
+   "variants": {
+    "Q4_K_M": {
+     "runtime": "llama-cpp",
+     "repo": "unsloth/Qwen3-0.6B-GGUF",
+     "files": [
+      "*-Q4_K_M.gguf"
+     ],
+     "size_gb": 0.4
+    },
+    "mlx-4bit": {
+     "runtime": "mlx-lm",
+     "repo": "mlx-community/Qwen3-0.6B-4bit",
+     "files": [
+      "*"
+     ],
+     "size_gb": 0.4
+    }
+   },
+   "notes": [
+    "Too small for real work. It is here to try the loader end to end in a minute: pull, start, health, stop."
+   ]
+  }
+ }
+}

@@ -1,0 +1,436 @@
+#!/usr/bin/env python3
+"""ai-model: one command shape for every local model in this folder.
+
+  ai-model list
+  ai-model <name> pull   [--quant Q]
+  ai-model <name> start  [--quant Q] [--port N] [--ctx N] [--host H] [--ngl N] [--wait SEC] [-- extra server args]
+  ai-model <name> status [--port N]
+  ai-model <name> health [--port N]
+  ai-model <name> stop   [--force]
+
+Models and their runtimes are listed in models.json next to this file; each runtime is one
+small script in runtimes/. Settings are environment variables (see README.md):
+
+  AI_MODEL_HUB           Hugging Face hub folder to read and fill (default: HF_HUB_CACHE, HF_HOME/hub,
+                         ~/.cache/huggingface/hub)
+  AI_MODEL_HOME          pid files and logs (default ~/.local/state/ai-model)
+  AI_MODEL_MIN_FREE_GB   pull refuses unless this much disk stays free afterwards (default 20)
+  AI_MODEL_PULL_CMD      your own fetch command, called as: CMD <org/name> <revision> <glob>...
+  AI_MODEL_BUSY_CMD      a command that exits non-zero while the machine must not be touched
+  AI_MODEL_ALLOW_MULTIPLE=1   allow a second model next to a running one (default: one at a time)
+
+Exit: 0 done, 1 error, 2 usage, 3 refused by the busy check, 4 another model is running,
+5 not enough disk, 6 health check failed.
+"""
+import argparse, fnmatch, importlib.util, json, os, re, shlex, shutil, signal, subprocess, sys, time
+import urllib.error, urllib.request
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+HOME = os.environ.get("AI_MODEL_HOME") or os.path.expanduser("~/.local/state/ai-model")
+RUN, LOGS = os.path.join(HOME, "run"), os.path.join(HOME, "logs")
+
+
+class Refuse(Exception):
+    def __init__(self, code, msg):
+        super().__init__(msg)
+        self.code = code
+
+
+def hub_dir():
+    e = os.environ
+    if e.get("AI_MODEL_HUB"):
+        return e["AI_MODEL_HUB"]
+    if e.get("HF_HUB_CACHE"):
+        return e["HF_HUB_CACHE"]
+    if e.get("HF_HOME"):
+        return os.path.join(e["HF_HOME"], "hub")
+    return os.path.expanduser("~/.cache/huggingface/hub")
+
+
+def registry():
+    with open(os.environ.get("AI_MODEL_REGISTRY") or os.path.join(HERE, "models.json")) as f:
+        return json.load(f)["models"]
+
+
+def load_runtime(name):
+    path = os.path.join(HERE, "runtimes", name.replace("-", "_") + ".py")
+    if not os.path.isfile(path):
+        raise Refuse(1, "unknown runtime %r (no %s)" % (name, path))
+    spec = importlib.util.spec_from_file_location("ai_model_runtime_" + name.replace("-", "_"), path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def pick_variant(model, quant):
+    vs = model["variants"]
+    q = quant or model.get("default") or next(iter(vs))
+    if q not in vs:
+        raise Refuse(2, "no --quant %s for this model; choose one of: %s" % (q, ", ".join(vs)))
+    v = dict(vs[q])
+    v["quant"] = q
+    return v
+
+
+# ---- files in the hub folder -------------------------------------------------------------
+
+def snapshots(repo, rev=None):
+    base = os.path.join(hub_dir(), "models--" + repo.replace("/", "--"), "snapshots")
+    if not os.path.isdir(base):
+        return []
+    names = sorted(os.listdir(base), key=lambda n: -os.path.getmtime(os.path.join(base, n)))
+    if rev and re.fullmatch(r"[0-9a-f]{7,40}", rev):
+        names = [n for n in names if n.startswith(rev)]
+    return [os.path.join(base, n) for n in names]
+
+
+def match_files(snap, globs):
+    out = []
+    for d, _, files in os.walk(snap):
+        for f in files:
+            rel = os.path.relpath(os.path.join(d, f), snap)
+            if any(fnmatch.fnmatch(rel, g) or fnmatch.fnmatch(f, g) for g in globs):
+                out.append(rel)
+    return sorted(out)
+
+
+def complete(snap, rels, kind):
+    """True when the files a server needs are all there (no dangling links, no missing shard)."""
+    if not rels or not all(os.path.isfile(os.path.join(snap, r)) for r in rels):
+        return False
+    if kind == "gguf":
+        ggufs = [r for r in rels if r.endswith(".gguf")]
+        m = re.search(r"-(\d{5})-of-(\d{5})\.gguf$", ggufs[0]) if ggufs else None
+        return bool(ggufs) and (not m or len(ggufs) == int(m.group(2)))
+    idx = os.path.join(snap, "model.safetensors.index.json")
+    shards = [r for r in rels if r.endswith(".safetensors")]
+    if os.path.isfile(idx):
+        try:
+            want = set(json.load(open(idx)).get("weight_map", {}).values())
+            return bool(want) and all(os.path.isfile(os.path.join(snap, w)) for w in want)
+        except (ValueError, OSError):
+            return False
+    return bool(shards) and os.path.isfile(os.path.join(snap, "config.json"))
+
+
+def locate(variant):
+    """(snapshot folder, files) of a complete copy in the hub folder, or (None, [])."""
+    kind = "gguf" if any(g.endswith(".gguf") for g in variant["files"]) else "folder"
+    for snap in snapshots(variant["repo"], variant.get("rev")):
+        rels = match_files(snap, variant["files"])
+        if complete(snap, rels, kind):
+            return snap, rels
+    return None, []
+
+
+# ---- guards ------------------------------------------------------------------------------
+
+def busy_check(action):
+    cmd = os.environ.get("AI_MODEL_BUSY_CMD")
+    if not cmd:
+        return
+    r = subprocess.run(shlex.split(cmd) + [action], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if r.returncode != 0:
+        raise Refuse(3, "refused: the busy check says this machine is in use (%s exit %d)\n%s"
+                     % (shlex.split(cmd)[0], r.returncode, r.stdout.strip()))
+
+
+def free_gb(path):
+    while not os.path.isdir(path):
+        path = os.path.dirname(path) or "/"
+    return shutil.disk_usage(path).free / 1e9
+
+
+def disk_check(variant):
+    floor = float(os.environ.get("AI_MODEL_MIN_FREE_GB", "20"))
+    free, need = free_gb(hub_dir()), float(variant.get("size_gb") or 0)
+    if free - need < floor:
+        raise Refuse(5, "refused: %.0f GB free, this download is about %.1f GB, and %.0f GB must stay free "
+                        "(AI_MODEL_MIN_FREE_GB)" % (free, need, floor))
+    return free, need, floor
+
+
+def proc_stamp(pid):
+    """Start time of a live pid as ps prints it, or None. Tells our server from a reused pid."""
+    try:
+        os.kill(pid, 0)
+    except (OSError, ValueError):
+        return None
+    r = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    return r.stdout.strip() or None
+
+
+def read_state(name):
+    try:
+        with open(os.path.join(RUN, name + ".json")) as f:
+            st = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if proc_stamp(st.get("pid", -1)) != st.get("stamp"):
+        return None  # gone, or the pid now belongs to something else
+    return st
+
+
+def running():
+    if not os.path.isdir(RUN):
+        return []
+    return [st for st in (read_state(f[:-5]) for f in sorted(os.listdir(RUN)) if f.endswith(".json")) if st]
+
+
+# ---- health ------------------------------------------------------------------------------
+
+def http(method, url, body=None, timeout=10):
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method, headers={"Content-Type": "application/json"})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # a local server: never via a proxy
+    with opener.open(req, timeout=timeout) as r:
+        return r.status, json.loads(r.read().decode() or "null")
+
+
+def health(host, port, model_id=None, chat_timeout=600):
+    """GET /v1/models, then a one-token chat. Returns (ok, text)."""
+    base = "http://%s:%d/v1" % (host, port)
+    try:
+        _, models = http("GET", base + "/models")
+        ids = [m.get("id") for m in (models or {}).get("data", [])]
+    except (OSError, ValueError, urllib.error.URLError) as e:
+        return False, "GET /v1/models failed: %s" % e
+    # always ask for the model this loader started: mlx-lm would load whatever other id is named
+    mid = model_id or (ids[0] if ids else "default")
+    try:
+        _, out = http("POST", base + "/chat/completions",
+                      {"model": mid, "messages": [{"role": "user", "content": "Hi"}], "max_tokens": 1}, chat_timeout)
+        if not (out or {}).get("choices"):
+            return False, "chat answered without choices: %s" % json.dumps(out)[:200]
+    except urllib.error.HTTPError as e:
+        return False, "1-token chat failed: HTTP %d %s" % (e.code, e.read().decode(errors="replace")[:200])
+    except (OSError, ValueError, urllib.error.URLError) as e:
+        return False, "1-token chat failed: %s" % e
+    return True, "models: %s; 1-token chat ok (model %s)" % (", ".join(str(i) for i in ids) or "none listed", mid)
+
+
+def listening(host, port):
+    try:
+        http("GET", "http://%s:%d/v1/models" % (host, port), timeout=3)
+        return True
+    except urllib.error.HTTPError:
+        return True
+    except (OSError, ValueError, urllib.error.URLError):
+        return False
+
+
+# ---- actions -----------------------------------------------------------------------------
+
+def do_list(models):
+    for name, m in models.items():
+        qs = ", ".join(("%s*" % q if q == (m.get("default") or next(iter(m["variants"]))) else q) for q in m["variants"])
+        print("%-28s %-16s %s" % (name, "/".join(sorted({v["runtime"] for v in m["variants"].values()})), qs))
+    print("\n* = used when --quant is not given. Pages: models/<name>.md")
+    return 0
+
+
+def do_pull(name, variant, a):
+    snap, rels = locate(variant)
+    if snap:
+        print("%s (%s): already here, %s" % (name, variant["quant"], snap))
+        return 0
+    busy_check("pull")
+    free, need, floor = disk_check(variant)
+    rev = variant.get("rev") or "main"
+    if os.environ.get("AI_MODEL_PULL_CMD"):
+        cmd = shlex.split(os.environ["AI_MODEL_PULL_CMD"]) + [variant["repo"], rev] + variant["files"]
+    else:
+        cli = os.environ.get("AI_MODEL_HF_CLI") or shutil.which("hf") or shutil.which("huggingface-cli")
+        if not cli:
+            raise Refuse(1, "no downloader: pip install huggingface_hub (gives the `hf` command), "
+                            "or set AI_MODEL_PULL_CMD to your own")
+        cmd = [cli, "download", variant["repo"], "--revision", rev]
+        for g in variant["files"]:
+            cmd += ["--include", g]
+    print("pull %s (%s): about %.1f GB, %.0f GB free, floor %.0f GB\n  %s"
+          % (name, variant["quant"], need, free, floor, " ".join(shlex.quote(c) for c in cmd)), flush=True)
+    env = dict(os.environ, HF_HUB_CACHE=hub_dir(), HF_HUB_DISABLE_TELEMETRY="1")
+    rc = subprocess.run(cmd, env=env).returncode
+    if rc != 0:
+        raise Refuse(1, "pull failed (exit %d); run it again to resume" % rc)
+    snap, rels = locate(variant)
+    if not snap:
+        raise Refuse(1, "the download ended but the files are not complete under %s" % hub_dir())
+    print("%s (%s): ready, %s" % (name, variant["quant"], snap))
+    return 0
+
+
+def do_start(name, model, variant, a):
+    st = read_state(name)
+    if st:
+        print("%s already running (pid %d, http://%s:%d/v1)" % (name, st["pid"], st["host"], st["port"]))
+        return 0
+    busy_check("start")
+    others = [s for s in running() if s["name"] != name]
+    if others and os.environ.get("AI_MODEL_ALLOW_MULTIPLE") != "1":
+        raise Refuse(4, "refused: %s is running (pid %d). One model at a time: ai-model %s stop"
+                     % (others[0]["name"], others[0]["pid"], others[0]["name"]))
+    snap, rels = locate(variant)
+    if not snap:
+        raise Refuse(1, "%s (%s) is not downloaded: ai-model %s pull --quant %s" % (name, variant["quant"], name, variant["quant"]))
+    host, port = a.host, a.port or int(os.environ.get("AI_MODEL_PORT") or model.get("port") or 8080)
+    if listening(host, port):
+        raise Refuse(1, "port %d already answers on %s: stop that server or pick --port" % (port, host))
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        print("warning: %s is not loopback. A model server has no sign-in: put the gateway in front." % host, file=sys.stderr)
+    rt = load_runtime(variant["runtime"])
+    ctx = {"name": name, "repo": variant["repo"], "quant": variant["quant"], "snapshot": snap, "files": rels,
+           "host": host, "port": port, "ctx": a.ctx or variant.get("ctx") or model.get("ctx"), "ngl": a.ngl,
+           "args": list(variant.get("args") or []) + list(a.extra), "here": HERE, "variant": variant}
+    cmd, env_add, model_id = rt.command(ctx)
+    os.makedirs(RUN, exist_ok=True)
+    os.makedirs(LOGS, exist_ok=True)
+    log = os.path.join(LOGS, name + ".log")
+    env = dict(os.environ, HF_HUB_CACHE=hub_dir(), HF_HUB_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1", **env_add)
+    with open(log, "ab") as lf:
+        lf.write(("[%s] start: %s\n" % (time.strftime("%F %T"), " ".join(shlex.quote(c) for c in cmd))).encode())
+        lf.flush()
+        try:
+            p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=lf, stderr=subprocess.STDOUT, env=env, start_new_session=True)
+        except OSError as e:
+            raise Refuse(1, "cannot run %s: %s\n%s" % (cmd[0], e, getattr(rt, "INSTALL", "")))
+    st = {"name": name, "pid": p.pid, "stamp": None, "host": host, "port": port, "quant": variant["quant"],
+          "runtime": variant["runtime"], "model_id": model_id, "log": log, "started": int(time.time())}
+    for _ in range(20):
+        st["stamp"] = proc_stamp(p.pid)
+        if st["stamp"] or p.poll() is not None:
+            break
+        time.sleep(0.1)
+    with open(os.path.join(RUN, name + ".json"), "w") as f:
+        json.dump(st, f)
+    print("%s (%s, %s): pid %d, loading; log %s" % (name, variant["quant"], variant["runtime"], p.pid, log), flush=True)
+    t0 = time.time()
+    while not listening(host, port):
+        if p.poll() is not None:
+            os.remove(os.path.join(RUN, name + ".json"))
+            raise Refuse(1, "%s exited during start (exit %d). Last log lines:\n%s" % (name, p.returncode, tail(log)))
+        if time.time() - t0 > a.wait:
+            raise Refuse(6, "%s: not answering after %d s; still loading? ai-model %s status (log %s)" % (name, a.wait, name, log))
+        time.sleep(1)
+    ok, text = False, ""
+    while time.time() - t0 <= a.wait:  # llama.cpp answers 503 on chat while the weights load
+        ok, text = health(host, port, model_id)
+        if ok or p.poll() is not None:
+            break
+        time.sleep(2)
+    if not ok:
+        raise Refuse(6, "%s: started but the health check failed: %s (log %s)" % (name, text, log))
+    print("%s: ready in %d s at http://%s:%d/v1\n  %s" % (name, time.time() - t0, host, port, text))
+    return 0
+
+
+def tail(path, n=15):
+    try:
+        with open(path, errors="replace") as f:
+            return "".join(f.readlines()[-n:]).rstrip()
+    except OSError:
+        return ""
+
+
+def do_status(name, variant, a):
+    st = read_state(name)
+    snap, _ = locate(variant)
+    print("%s (%s): files %s" % (name, variant["quant"], snap or "not downloaded"))
+    if not st:
+        print("  not running")
+        return 1
+    ok, text = health(st["host"], a.port or st["port"], st.get("model_id"))
+    print("  running: pid %d, %s (%s), http://%s:%d/v1, up %d min\n  health: %s%s"
+          % (st["pid"], st["runtime"], st["quant"], st["host"], st["port"], (time.time() - st["started"]) // 60,
+             "ok, " if ok else "FAILED, ", text))
+    return 0 if ok else 6
+
+
+def do_health(name, a):
+    st = read_state(name) or {}
+    host, port = a.host, a.port or st.get("port")
+    if not port:
+        raise Refuse(1, "%s is not running here; give --port to check a server started another way" % name)
+    ok, text = health(st.get("host", host), port, st.get("model_id"))
+    print("%s: %s%s" % (name, "ok, " if ok else "FAILED, ", text))
+    return 0 if ok else 6
+
+
+def do_stop(name, a):
+    st = read_state(name)
+    path = os.path.join(RUN, name + ".json")
+    if not st:
+        if os.path.exists(path):
+            os.remove(path)
+        print("%s: not running" % name)
+        return 0
+    if not a.force:
+        busy_check("stop")
+    pid = st["pid"]
+    for sig, secs in ((signal.SIGTERM, 20), (signal.SIGKILL, 5)):
+        try:
+            os.killpg(pid, sig)
+        except OSError:
+            try:
+                os.kill(pid, sig)
+            except OSError:
+                pass
+        t0 = time.time()
+        while time.time() - t0 < secs and proc_stamp(pid) == st["stamp"]:
+            try:
+                os.waitpid(pid, os.WNOHANG)
+            except OSError:
+                pass
+            time.sleep(0.2)
+        if proc_stamp(pid) != st["stamp"]:
+            break
+    if proc_stamp(pid) == st["stamp"]:
+        raise Refuse(1, "%s: pid %d did not exit" % (name, pid))
+    os.remove(path)
+    print("%s: stopped (pid %d)" % (name, pid))
+    return 0
+
+
+def main(argv):
+    extra = []
+    if "--" in argv:
+        i = argv.index("--")
+        argv, extra = argv[:i], argv[i + 1:]
+    ap = argparse.ArgumentParser(prog="ai-model", description=__doc__.split("\n\n")[0], usage=__doc__.split("\n\n")[1])
+    ap.add_argument("name")
+    ap.add_argument("action", nargs="?", choices=["pull", "start", "status", "health", "stop"])
+    ap.add_argument("--quant")
+    ap.add_argument("--port", type=int)
+    ap.add_argument("--ctx", type=int)
+    ap.add_argument("--host", default=os.environ.get("AI_MODEL_HOST", "127.0.0.1"))
+    ap.add_argument("--ngl", type=int, help="llama.cpp only: layers on the GPU (default 99 = all)")
+    ap.add_argument("--wait", type=int, default=900, help="seconds start waits for the health check")
+    ap.add_argument("--force", action="store_true", help="stop: skip the busy check")
+    a = ap.parse_args(argv)
+    a.extra = extra
+    models = registry()
+    try:
+        if a.name == "list" and not a.action:
+            return do_list(models)
+        if a.name not in models:
+            raise Refuse(2, "unknown model %r; see: ai-model list" % a.name)
+        if not a.action:
+            ap.error("give an action: pull, start, status, health or stop")
+        if a.action == "stop":
+            return do_stop(a.name, a)
+        if a.action == "health":
+            return do_health(a.name, a)
+        st = read_state(a.name)
+        variant = pick_variant(models[a.name], a.quant or (st or {}).get("quant") if a.action == "status" else a.quant)
+        if a.action == "pull":
+            return do_pull(a.name, variant, a)
+        if a.action == "start":
+            return do_start(a.name, models[a.name], variant, a)
+        return do_status(a.name, variant, a)
+    except Refuse as e:
+        print("ai-model: %s" % e, file=sys.stderr)
+        return e.code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

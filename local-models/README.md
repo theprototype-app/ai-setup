@@ -1,6 +1,7 @@
 # Local models
 
 Run an open model on your own computer and use it from theprototype.
+To pull, start, check and stop the models measured in the benchmarks with one command, see [loaders/](../loaders/).
 
 ## Same machine = simplest
 
